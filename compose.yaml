@@ -1,0 +1,117 @@
+# Silk Road Market: docker compose up
+#
+# keys   generates this deployment's random secrets once (volume "keys")
+# postgres  PostgreSQL 17, not published to the host
+# init   builds the seeded template database and the live database once
+# app    FastAPI + FastStudio, reachable only through caddy
+# reset  restores the live database and uploads every 30 minutes
+# caddy  HTTPS reverse proxy (SILKROAD_DOMAIN, default localhost)
+
+x-app: &app
+  build: .
+  image: silkroad-demo:latest
+  environment:
+    SILKROAD_DATABASE_NAME: silkroad
+    SILKROAD_UPLOADS_DIR: /data/uploads
+    SILKROAD_SEED_UPLOADS_DIR: /data/seed-uploads
+    SILKROAD_SECURE_COOKIES: "true"
+    SILKROAD_RESET_INTERVAL_MINUTES: ${SILKROAD_RESET_INTERVAL_MINUTES:-30}
+    SILKROAD_WRITE_LIMIT: ${SILKROAD_WRITE_LIMIT:-60}
+    SILKROAD_WRITE_WINDOW_SECONDS: ${SILKROAD_WRITE_WINDOW_SECONDS:-600}
+    SILKROAD_UPLOAD_QUOTA_BYTES: ${SILKROAD_UPLOAD_QUOTA_BYTES:-209715200}
+  volumes:
+    - keys:/run/silkroad/keys:ro
+    - uploads:/data/uploads
+  read_only: true
+  tmpfs:
+    - /tmp
+  security_opt:
+    - no-new-privileges:true
+  cap_drop: [ALL]
+  restart: unless-stopped
+
+services:
+  keys:
+    <<: *app
+    entrypoint: ["python", "-m", "silkroad.keys", "/run/silkroad/keys"]
+    command: []
+    user: "10001"
+    volumes:
+      - keys:/run/silkroad/keys
+    restart: "no"
+
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD_FILE: /run/silkroad/keys/postgres_password
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - keys:/run/silkroad/keys:ro
+      - ./docker/postgres:/docker-entrypoint-initdb.d:ro
+    depends_on:
+      keys:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d postgres"]
+      interval: 3s
+      retries: 30
+    restart: unless-stopped
+
+  init:
+    <<: *app
+    command: ["python", "-m", "silkroad.reset", "init", "--if-missing"]
+    volumes:
+      - keys:/run/silkroad/keys:ro
+      - uploads:/data/uploads
+      - seed_uploads:/data/seed-uploads
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  app:
+    <<: *app
+    depends_on:
+      init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=3)"]
+      interval: 10s
+      retries: 6
+
+  reset:
+    <<: *app
+    command: ["python", "-m", "silkroad.reset", "loop"]
+    volumes:
+      - keys:/run/silkroad/keys:ro
+      - uploads:/data/uploads
+      - seed_uploads:/data/seed-uploads:ro
+    depends_on:
+      init:
+        condition: service_completed_successfully
+
+  caddy:
+    image: caddy:2.10-alpine
+    environment:
+      SILKROAD_DOMAIN: ${SILKROAD_DOMAIN:-localhost}
+    ports:
+      - "${SILKROAD_HTTP_PORT:-80}:80"
+      - "${SILKROAD_HTTPS_PORT:-443}:443"
+      - "${SILKROAD_HTTPS_PORT:-443}:443/udp"
+    volumes:
+      - ./docker/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      app:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  keys:
+  pgdata:
+  uploads:
+  seed_uploads:
+  caddy_data:
+  caddy_config:

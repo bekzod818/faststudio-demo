@@ -134,6 +134,14 @@ async def _exists(conn: AsyncConnection, name: str) -> bool:
     return found is not None
 
 
+async def _is_complete_template(conn: AsyncConnection, name: str) -> bool:
+    """A template is complete once ``init`` locked it (its last step)."""
+    flag = await conn.scalar(
+        text("SELECT datistemplate FROM pg_database WHERE datname = :n"), {"n": name}
+    )
+    return flag is True
+
+
 async def _drop(conn: AsyncConnection, name: str) -> None:
     if await _exists(conn, name):
         await conn.execute(text(f"ALTER DATABASE {_q(name)} WITH IS_TEMPLATE false"))
@@ -166,18 +174,44 @@ async def _grant(settings: ResetSettings, database: str) -> None:
     await engine.dispose()
 
 
-async def init(settings: ResetSettings, app_settings: Settings, *, scale: Scale = FULL) -> None:
-    """(Re)build the template database and the seed uploads, then reset once."""
+def _empty(directory: Path) -> None:
+    """Delete everything inside ``directory`` (it may be a volume's mount point)."""
+    if not directory.exists():
+        return
+    for child in directory.iterdir():
+        if child.is_dir() and not child.is_symlink():
+            shutil.rmtree(child)
+        else:
+            child.unlink()
+
+
+async def init(
+    settings: ResetSettings,
+    app_settings: Settings,
+    *,
+    scale: Scale = FULL,
+    if_missing: bool = False,
+) -> None:
+    """(Re)build the template database and the seed uploads, then reset once.
+
+    With ``if_missing`` a complete (locked) template is kept (container
+    restarts); a half-built one from an interrupted run is rebuilt.
+    """
     conn = await _maintenance(settings)
     try:
-        await _drop(conn, settings.template)
-        await conn.execute(text(f"CREATE DATABASE {_q(settings.template)}"))
+        keep = if_missing and await _is_complete_template(conn, settings.template)
+        if not keep:
+            await _drop(conn, settings.template)
+            await conn.execute(text(f"CREATE DATABASE {_q(settings.template)}"))
     finally:
         await _close(conn)
+    if keep:
+        log.info("template %s exists; skipping the seed", settings.template)
+        await reset(settings)
+        return
     url = settings.url(settings.template)
     await asyncio.to_thread(_migrate, url)
-    if settings.seed_uploads_dir.exists():
-        await asyncio.to_thread(shutil.rmtree, settings.seed_uploads_dir)
+    await asyncio.to_thread(_empty, settings.seed_uploads_dir)
     app = create_app(replace(app_settings, database_url=url, uploads_dir=settings.uploads_dir))
     await sync_permissions(app)
     engine = make_engine(url)
@@ -305,12 +339,13 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover - thin 
     parser = argparse.ArgumentParser(prog="python -m silkroad.reset")
     parser.add_argument("command", choices=("init", "reset", "loop"))
     parser.add_argument("--scale", choices=("full", "small"), default="full")
+    parser.add_argument("--if-missing", action="store_true", help="keep an existing template")
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
     settings = ResetSettings.from_env()
     if args.command == "init":
         scale = SMALL if args.scale == "small" else FULL
-        asyncio.run(init(settings, Settings.from_env(), scale=scale))
+        asyncio.run(init(settings, Settings.from_env(), scale=scale, if_missing=args.if_missing))
     elif args.command == "reset":
         asyncio.run(reset(settings))
     else:

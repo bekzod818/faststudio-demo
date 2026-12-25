@@ -215,3 +215,29 @@ def test_sync_tree(tmp_path: Path) -> None:
 def test_reset_settings_are_validated(env: dict[str, str]) -> None:
     with pytest.raises(SettingsError):
         ResetSettings.from_env(env)
+
+
+async def test_init_if_missing_keeps_the_template(built: ResetSettings, settings: Settings) -> None:
+    before = {p: p.stat().st_mtime_ns for p in built.seed_uploads_dir.rglob("*.png")}
+    engine = _app_engine()
+    async with engine.begin() as conn:
+        await conn.execute(text("DELETE FROM reviews"))
+    await init(built, settings, scale=SMALL, if_missing=True)
+    assert await _scalar(engine, "SELECT count(*) FROM reviews") == SMALL.reviews
+    await engine.dispose()
+    after = {p: p.stat().st_mtime_ns for p in built.seed_uploads_dir.rglob("*.png")}
+    assert after == before  # not re-seeded
+
+
+async def test_init_if_missing_rebuilds_a_half_built_template(
+    built: ResetSettings, settings: Settings
+) -> None:
+    await _admin_sql(
+        f"ALTER DATABASE {LIVE}_template WITH IS_TEMPLATE false ALLOW_CONNECTIONS true",
+        f"DROP DATABASE {LIVE}_template WITH (FORCE)",
+        f"CREATE DATABASE {LIVE}_template",
+    )
+    await init(built, settings, scale=SMALL, if_missing=True)
+    engine = _app_engine()
+    assert await _scalar(engine, "SELECT count(*) FROM orders") == SMALL.orders
+    await engine.dispose()
