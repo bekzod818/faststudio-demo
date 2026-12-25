@@ -1,7 +1,7 @@
 # PostgreSQL for the test suite only: docker compose -f compose.test.yaml up -d
 services:
   postgres-test:
-    image: postgres:17
+    image: postgres:18
     environment:
       POSTGRES_USER: silkroad
       POSTGRES_PASSWORD: silkroad-test-only
