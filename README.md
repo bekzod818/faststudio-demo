@@ -117,8 +117,8 @@ To refresh them from a running stack, run `uv run python scripts/screenshots.py`
 
 ## Documentation
 
-- [docs/safety.md](docs/safety.md): the safety model, and the FastStudio gaps
-  proposed as issues
+- [docs/safety.md](docs/safety.md): the safety model, and the FastStudio issues
+  found while building the demo
 - [docs/reset.md](docs/reset.md): how the 30-minute reset works
 - [docs/deploy.md](docs/deploy.md): VPS deployment, operations, and an optional
   SELECT-only instance

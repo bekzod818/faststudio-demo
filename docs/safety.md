@@ -101,29 +101,37 @@ All limiters are in memory, so the app runs as a single uvicorn worker.
 - Base images are pinned by digest and GitHub Actions by commit; Dependabot
   proposes updates, and each one runs the full CI.
 
-## Gaps in FastStudio 1.0 (proposed issues)
+## Gaps in FastStudio 1.0
 
-These would make a public demo simpler. They are proposals only and have not
-been filed.
+Filed as FastStudio issues while building the demo.
 
-1. **Login page notice:** a host-provided text on the sign-in page, for the
-   credentials and the reset notice. The demo uses its own landing page for now.
-2. **Per-account protection:** a way to mark accounts as unchangeable without
-   turning capabilities off for everyone.
-3. **Write rate limit:** a built-in per-client limit for writes. The demo uses
-   its own middleware for now.
-4. **Upload quota:** a total quota, and a clean 413 for oversized bodies.
-5. **Parameterized actions:** for example "discount by N %". The demo offers
-   fixed 10 % and 20 % actions.
-6. **Multiple files per upload field.**
-7. **More filters:** foreign key, date range and number range filters.
-8. **Dashboard widgets on adapted fields and across joins.** "Top products"
-   would otherwise be a grouped chart.
-9. **Localized enum labels:** enum values show in English in every language.
-10. **`has_action_permission`:** a hook for whether a user may run an action.
-11. **Export header language:** export headers follow the request locale.
-12. **Decimal wire format:** PostgreSQL with asyncpg returns `NUMERIC(p, 0)`
-    values that end in zero groups as `Decimal('1E+4')`, and FastStudio 1.0
-    sends them as `"1E+4"`. The demo avoids this: the `UZS` adapter formats
-    prices and line amounts, and order totals are `BIGINT`. This is a
-    **bug**, not a missing feature.
+Bugs:
+
+- [#144](https://github.com/bekzod818/faststudio/issues/144): PostgreSQL with
+  asyncpg returns `NUMERIC(p, 0)` values that end in zero groups as
+  `Decimal('1E+4')`, and FastStudio 1.0 sends them as `"1E+4"`. The demo
+  avoids this: the `UZS` adapter formats prices and line amounts, and order
+  totals are `BIGINT`.
+- [#134](https://github.com/bekzod818/faststudio/issues/134): disabled select
+  fields look editable (Products → Status).
+
+Proposals:
+
+- [#135](https://github.com/bekzod818/faststudio/issues/135): a notice on the
+  sign-in page. The demo uses its own landing page for now.
+- [#136](https://github.com/bekzod818/faststudio/issues/136): protect specific
+  accounts from changes.
+- [#137](https://github.com/bekzod818/faststudio/issues/137): a built-in
+  per-client limit for writes and exports. The demo uses `WriteRateLimit`.
+- [#138](https://github.com/bekzod818/faststudio/issues/138): a total upload
+  quota. The demo uses `QuotaStorage`.
+- [#139](https://github.com/bekzod818/faststudio/issues/139): actions with
+  parameters. The demo has fixed 10 % and 20 % discounts.
+- [#140](https://github.com/bekzod818/faststudio/issues/140): several files per
+  upload field. The demo has a separate `ProductImage` model.
+- [#141](https://github.com/bekzod818/faststudio/issues/141): foreign key,
+  date range and number range filters.
+- [#142](https://github.com/bekzod818/faststudio/issues/142): dashboard widgets
+  over adapted fields and related models. The demo keeps a `units_sold` column.
+- [#143](https://github.com/bekzod818/faststudio/issues/143): localized labels
+  for enum values.
