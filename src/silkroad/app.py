@@ -64,6 +64,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         locales=("en", "uz", "ru"),
         default_locale="en",
         field_adapters=FIELD_ADAPTERS,
+        # Creates missing permission rows on the first admin request; the
+        # seeded snapshot already has them, so in production this is a no-op.
+        sync_permissions_on_startup=True,
     )
     for model_admin in (*CATALOG_ADMINS, *SALES_ADMINS, *ACCOUNT_ADMINS):
         admin.register(model_admin)

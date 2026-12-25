@@ -26,6 +26,7 @@ class CustomerAdmin(ModelAdmin, model=Customer):
     }
     widgets = {"email": "email", "phone": "tel"}
     related = ("addresses", "orders")
+    can_export = True
 
 
 class AddressAdmin(ModelAdmin, model=Address):
@@ -72,6 +73,8 @@ class OrderAdmin(ModelAdmin, model=Order):
     }
     widgets = {"note": "textarea"}
     related = ("items",)
+    extra_permissions = {"ship": "Mark paid orders as shipped"}
+    can_export = True
 
 
 class OrderItemAdmin(ModelAdmin, model=OrderItem):
@@ -93,6 +96,7 @@ class ReviewAdmin(ModelAdmin, model=Review):
     ordering = ("-created_at",)
     readonly_fields = ("created_at",)
     column_labels = labels("title", "product_id", "customer_id", "rating", "text", "created_at")
+    can_export = True
     widgets = {"text": "textarea"}
 
 

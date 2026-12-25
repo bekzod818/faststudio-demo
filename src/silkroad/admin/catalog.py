@@ -64,6 +64,8 @@ class SellerAdmin(ModelAdmin, model=Seller):
     }
     widgets = {"description": "textarea"}
     related = ("products",)
+    #: Holders see every shop; everyone else sees only the shops they own.
+    extra_permissions = {"see_all": "See every seller's shops, products, orders and reviews"}
 
 
 class CategoryAdmin(ModelAdmin, model=Category):
@@ -143,6 +145,11 @@ class ProductAdmin(ModelAdmin, model=Product):
     }
     widgets = {"color": "color", "description": "textarea", "attributes": "code"}
     related = ("images", "reviews", "order_items")
+    extra_permissions = {
+        "publish": "Publish and unpublish products",
+        "discount": "Apply a fixed discount to products",
+    }
+    can_export = True
 
 
 class ProductImageAdmin(ModelAdmin, model=ProductImage):

@@ -114,3 +114,18 @@ async def create_user(
         session.add(user)
         await session.flush()
         return int(user.id)
+
+
+@pytest.fixture
+async def demo(client: Client, db: async_sessionmaker[AsyncSession]) -> dict[str, int]:
+    """Groups and the three demo accounts (permission rows synced by one request)."""
+    from silkroad.access import bootstrap_access
+
+    await client.get("/auth/me")
+    return await bootstrap_access(db)
+
+
+def demo_password(username: str) -> str:
+    from silkroad.access import DEMO_ACCOUNTS
+
+    return next(a.password for a in DEMO_ACCOUNTS if a.username == username)
