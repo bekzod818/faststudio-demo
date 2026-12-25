@@ -3,7 +3,11 @@
 from __future__ import annotations
 
 from faststudio import ModelAdmin
+from sqlalchemy import ColumnElement
+from starlette.requests import Request
 
+from silkroad import scope
+from silkroad.actions import mark_shipped
 from silkroad.i18n import labels, t
 from silkroad.models import Address, Customer, Order, OrderItem, Review
 
@@ -27,6 +31,12 @@ class CustomerAdmin(ModelAdmin, model=Customer):
     widgets = {"email": "email", "phone": "tel"}
     related = ("addresses", "orders")
     can_export = True
+    #: Kept out of the audit log's before/after values (ADR-0016).
+    audit_redact = ("phone", "email")
+
+    @classmethod
+    async def visible_rows(cls, request: Request) -> ColumnElement[bool] | None:
+        return await scope.customer_rows(request)
 
 
 class AddressAdmin(ModelAdmin, model=Address):
@@ -37,6 +47,10 @@ class AddressAdmin(ModelAdmin, model=Address):
     search_fields = ("street", "postal_code")
     ordering = ("id",)
     column_labels = labels("street", "customer_id", "city_id", "postal_code")
+
+    @classmethod
+    async def visible_rows(cls, request: Request) -> ColumnElement[bool] | None:
+        return await scope.address_rows(request)
 
 
 class OrderAdmin(ModelAdmin, model=Order):
@@ -75,6 +89,11 @@ class OrderAdmin(ModelAdmin, model=Order):
     related = ("items",)
     extra_permissions = {"ship": "Mark paid orders as shipped"}
     can_export = True
+    actions = (mark_shipped,)
+
+    @classmethod
+    async def visible_rows(cls, request: Request) -> ColumnElement[bool] | None:
+        return await scope.order_rows(request)
 
 
 class OrderItemAdmin(ModelAdmin, model=OrderItem):
@@ -84,6 +103,10 @@ class OrderItemAdmin(ModelAdmin, model=OrderItem):
     list_display = ("order_id", "product_id", "quantity", "unit_price", "line_total")
     ordering = ("-order_id",)
     column_labels = labels("order_id", "product_id", "quantity", "unit_price", "line_total")
+
+    @classmethod
+    async def visible_rows(cls, request: Request) -> ColumnElement[bool] | None:
+        return await scope.order_item_rows(request)
 
 
 class ReviewAdmin(ModelAdmin, model=Review):
@@ -97,6 +120,12 @@ class ReviewAdmin(ModelAdmin, model=Review):
     readonly_fields = ("created_at",)
     column_labels = labels("title", "product_id", "customer_id", "rating", "text", "created_at")
     can_export = True
+    actions = ("delete_selected",)
+
+    @classmethod
+    async def visible_rows(cls, request: Request) -> ColumnElement[bool] | None:
+        return await scope.review_rows(request)
+
     widgets = {"text": "textarea"}
 
 

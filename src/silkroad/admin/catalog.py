@@ -3,7 +3,11 @@
 from __future__ import annotations
 
 from faststudio import ModelAdmin
+from sqlalchemy import ColumnElement
+from starlette.requests import Request
 
+from silkroad import scope
+from silkroad.actions import discount_10, discount_20, publish, unpublish
 from silkroad.i18n import labels, t
 from silkroad.models import (
     Category,
@@ -67,6 +71,10 @@ class SellerAdmin(ModelAdmin, model=Seller):
     #: Holders see every shop; everyone else sees only the shops they own.
     extra_permissions = {"see_all": "See every seller's shops, products, orders and reviews"}
 
+    @classmethod
+    async def visible_rows(cls, request: Request) -> ColumnElement[bool] | None:
+        return await scope.seller_rows(request)
+
 
 class CategoryAdmin(ModelAdmin, model=Category):
     name = t("Category", "Kategoriya", "Категория")
@@ -88,6 +96,7 @@ class TagAdmin(ModelAdmin, model=Tag):
     search_fields = ("name",)
     ordering = ("name",)
     column_labels = labels("name")
+    actions = ("delete_selected",)
 
 
 class ProductAdmin(ModelAdmin, model=Product):
@@ -150,6 +159,11 @@ class ProductAdmin(ModelAdmin, model=Product):
         "discount": "Apply a fixed discount to products",
     }
     can_export = True
+    actions = (publish, unpublish, discount_10, discount_20)
+
+    @classmethod
+    async def visible_rows(cls, request: Request) -> ColumnElement[bool] | None:
+        return await scope.product_rows(request)
 
 
 class ProductImageAdmin(ModelAdmin, model=ProductImage):
@@ -160,6 +174,10 @@ class ProductImageAdmin(ModelAdmin, model=ProductImage):
     search_fields = ("caption",)
     ordering = ("product_id", "position")
     column_labels = labels("caption", "product_id", "image", "position")
+
+    @classmethod
+    async def visible_rows(cls, request: Request) -> ColumnElement[bool] | None:
+        return await scope.product_image_rows(request)
 
 
 class PromotionAdmin(ModelAdmin, model=Promotion):
@@ -175,6 +193,7 @@ class PromotionAdmin(ModelAdmin, model=Promotion):
         "code", "name", "discount_percent", "valid_from", "valid_to", "active", "products"
     )
     help_texts = {"discount_percent": t("1 to 90.", "1 dan 90 gacha.", "От 1 до 90.")}
+    actions = ("delete_selected",)
 
 
 CATALOG_ADMINS: tuple[type[ModelAdmin], ...] = (
