@@ -1,0 +1,112 @@
+# Safety model
+
+The demo is open to anonymous visitors with published credentials. Anyone can
+sign in, and some will try to break things. This page lists what protects the
+demo, where each protection lives, and the test that pins it.
+
+Everything here uses FastStudio 1.0's public API or plain FastAPI and
+PostgreSQL. Nothing in FastStudio is patched. Where FastStudio has no hook for
+something, the gap is listed at the end as a proposed FastStudio issue.
+
+## Accounts
+
+| Protection | How | Test |
+|---|---|---|
+| Three shared accounts, none a superuser | `access.bootstrap_access`; groups Admin, Seller, Viewer (and Operator, unused by a demo account) | `test_access.py` |
+| Demo accounts cannot be changed | No password change, no sign-out-everywhere, no account management: `DemoAuthBackend` turns these capabilities off, so the endpoints answer 404 | `test_accounts_readonly.py` |
+| Users, groups and permissions are view-only for everyone | `_ReadOnly` admins: `can_create`, `can_edit` and `can_delete` are false, and the permission hooks return false as well | `test_accounts_readonly.py` |
+| Nobody can see or reassign which account owns a shop | `SellerAdmin.exclude = ("owner_id",)` | `test_scope.py` |
+| The seller account sees only its own three shops | `visible_rows` hooks in `scope.py`: lists, choices, records and writes | `test_scope.py` |
+
+The `admin` account holds every permission, but the account models stay
+read-only because of the hooks above. It cannot lock other visitors out.
+
+## Data
+
+| Protection | How | Test |
+|---|---|---|
+| Everything resets every 30 minutes | Template database plus an atomic rename swap ([reset.md](reset.md)) | `test_reset.py` |
+| Only fictional data | Deterministic seed from curated lists of fictional names; e-mail addresses use the reserved `example.com` (customers) and `.test` (demo accounts) domains | `test_seed.py` |
+| Bounded text | Every string column has a length limit, and FastStudio validates lengths before writing | `test_admin_models.py` |
+| Bounded JSON | The `Attributes` adapter allows at most 20 flat keys and 2 KB | `test_admin_models.py` |
+| Product status changes only through the Publish and Unpublish actions | `status` is read-only; the actions check stock | `test_actions.py` |
+| Stock and quantities stay valid | `CHECK` constraints in the database (409) | `test_admin_models.py` |
+| Personal fields are masked in the audit log | `CustomerAdmin.audit_redact = ("phone", "email")` | `test_dashboard_export_audit.py` |
+| Exports are capped | `Admin(max_export_rows=25_000)` | `test_dashboard_export_audit.py` |
+
+## Uploads
+
+| Protection | How | Test |
+|---|---|---|
+| Images only, at most 1 MB each | `Upload(kind="image", max_bytes=1_000_000)`; FastStudio checks file signatures | `test_uploads.py` |
+| Total upload quota (200 MiB by default) | `QuotaStorage` counts bytes while streaming and answers 503 once full; the reset restores the seed files | `test_uploads.py` |
+| Request bodies are at most 2 MB at the proxy | Caddy `request_body max_size 2MB` | manual |
+| Uploaded files are served only through the admin | FastStudio serves them with permissions, row scope and a sandbox CSP | FastStudio's own tests |
+
+## Request rates
+
+| Protection | How | Test |
+|---|---|---|
+| Sign-in attempts | FastStudio's default: 5 per 15 minutes per client and username, and 30 per 15 minutes per client IP (successful sign-ins count too) | FastStudio's own tests |
+| Writes | `WriteRateLimit` middleware: 60 POST/PUT/PATCH/DELETE requests per 10 minutes per client IP under `/admin/api/`, then 429 with `Retry-After` | `test_ratelimit.py` |
+| One upload at a time per account per process | FastStudio's default | FastStudio's own tests |
+
+The client IP comes from Caddy's `X-Forwarded-For`. The app port is published
+only on the compose network, so no other peer can set that header.
+
+Known effects on shared accounts:
+
+- Visitors behind one IP address (an office, a school, conference Wi-Fi) share
+  30 sign-ins per 15 minutes and 60 writes per 10 minutes.
+- Visitors signed in as `seller` at the same moment share the one-upload rule,
+  so a second simultaneous upload gets a 429.
+
+All limiters are in memory, so the app runs as a single uvicorn worker.
+
+## Sessions and headers
+
+- Server-side sessions (`contrib.sessions`), signed out after 15 minutes
+  without activity. The reset clears all sessions.
+- Secure, HTTP-only, SameSite cookies; CSRF on every write, sign-in included.
+- FastStudio's strict CSP on the admin. The landing page has its own CSP
+  without `script-src` (it has no scripts) and the same `nosniff`, frame and
+  referrer headers (`HostSecurityHeaders`).
+- HTTPS and HSTS from Caddy.
+
+## Secrets
+
+- No secret is in the repository. `docker compose up` generates a random
+  `FASTSTUDIO_SECRET_KEY` and random database passwords once, into the `keys`
+  volume (`silkroad.keys`).
+- The app connects as `silkroad_app`. That role can read and write rows, but it
+  cannot create databases or roles, and it is not the owner of the tables.
+- Only the reset job connects as `silkroad_reset` (`CREATEDB`, plus
+  `pg_signal_backend` to end sessions during the swap).
+- PostgreSQL is not published to the host.
+
+## Gaps in FastStudio 1.0 (proposed issues)
+
+These would make a public demo simpler. They are proposals only and have not
+been filed.
+
+1. **Login page notice:** a host-provided text on the sign-in page, for the
+   credentials and the reset notice. The demo uses its own landing page for now.
+2. **Per-account protection:** a way to mark accounts as unchangeable without
+   turning capabilities off for everyone.
+3. **Write rate limit:** a built-in per-client limit for writes. The demo uses
+   its own middleware for now.
+4. **Upload quota:** a total quota, and a clean 413 for oversized bodies.
+5. **Parameterized actions:** for example "discount by N %". The demo offers
+   fixed 10 % and 20 % actions.
+6. **Multiple files per upload field.**
+7. **More filters:** foreign key, date range and number range filters.
+8. **Dashboard widgets on adapted fields and across joins.** "Top products"
+   would otherwise be a grouped chart.
+9. **Localized enum labels:** enum values show in English in every language.
+10. **`has_action_permission`:** a hook for whether a user may run an action.
+11. **Export header language:** export headers follow the request locale.
+12. **Decimal wire format:** PostgreSQL with asyncpg returns `NUMERIC(p, 0)`
+    values that end in zero groups as `Decimal('1E+4')`, and FastStudio 1.0
+    sends them as `"1E+4"`. The demo avoids this: the `UZS` adapter formats
+    prices and line amounts, and order totals are `BIGINT`. This is a
+    **bug**, not a missing feature.

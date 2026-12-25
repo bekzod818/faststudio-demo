@@ -49,6 +49,9 @@ from silkroad.models import (
 from silkroad.seed import data, images
 
 SEED = 20261225
+#: Bump whenever the generated data changes without a migration, so deployed
+#: templates are rebuilt (`reset init --if-missing` compares it).
+SEED_VERSION = 2
 #: Seeded dates are relative to this instant; the reset moves them to now.
 ANCHOR = datetime(2026, 12, 1, 12, 0, tzinfo=UTC)
 #: How many shops the "seller" demo account owns.
@@ -357,7 +360,7 @@ class _Seeder:
                     "created_at": created,
                     "ship_from": time(start) if window else None,
                     "ship_to": time(min(start + self.rng.randint(2, 4), 21)) if window else None,
-                    "total": total,
+                    "total": int(total),
                     "note": "",
                 }
             )

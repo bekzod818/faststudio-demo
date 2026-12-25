@@ -49,10 +49,11 @@ from sqlalchemy.ext.asyncio import AsyncConnection, create_async_engine
 from silkroad.app import create_app
 from silkroad.db import make_engine, make_session_maker
 from silkroad.schedule import next_run
-from silkroad.seed import FULL, SMALL, Scale, seed, sync_permissions
+from silkroad.seed import FULL, SEED_VERSION, SMALL, Scale, seed, sync_permissions
 from silkroad.settings import Settings, SettingsError
 
 log = logging.getLogger("silkroad.reset")
+_ALEMBIC_INI = Path(__file__).resolve().parents[2] / "alembic.ini"
 _IDENTIFIER = re.compile(r"^[a-z_][a-z0-9_]{0,40}$")
 _NAME = re.compile(r"^[a-z_][a-z0-9_]{0,62}$")
 
@@ -135,12 +136,33 @@ async def _exists(conn: AsyncConnection, name: str) -> bool:
     return found is not None
 
 
-async def _is_complete_template(conn: AsyncConnection, name: str) -> bool:
-    """A template is complete once ``init`` locked it (its last step)."""
-    flag = await conn.scalar(
-        text("SELECT datistemplate FROM pg_database WHERE datname = :n"), {"n": name}
-    )
-    return flag is True
+_STAMP = re.compile(r"^silkroad [0-9a-z_]{1,32} seed [0-9]{1,6}$")
+
+
+def build_stamp() -> str:
+    """What a template was built from: the schema revision and the seed version."""
+    from alembic.config import Config
+    from alembic.script import ScriptDirectory
+
+    head = ScriptDirectory.from_config(Config(str(_ALEMBIC_INI))).get_current_head()
+    stamp = f"silkroad {head} seed {SEED_VERSION}"
+    if not _STAMP.match(stamp):  # pragma: no cover - revision ids are ours
+        raise ValueError(f"unexpected build stamp {stamp!r}")
+    return stamp
+
+
+async def _is_current_template(conn: AsyncConnection, name: str, stamp: str) -> bool:
+    """Complete (``init`` locks it last) and built from this code's schema and seed."""
+    row = (
+        await conn.execute(
+            text(
+                "SELECT datistemplate, shobj_description(oid, 'pg_database') "
+                "FROM pg_database WHERE datname = :n"
+            ),
+            {"n": name},
+        )
+    ).first()
+    return row is not None and row[0] is True and row[1] == stamp
 
 
 async def _drop(conn: AsyncConnection, name: str) -> None:
@@ -156,7 +178,7 @@ def _migrate(url: str) -> None:
     from alembic import command
     from alembic.config import Config
 
-    config = Config(str(Path(__file__).resolve().parents[2] / "alembic.ini"))
+    config = Config(str(_ALEMBIC_INI))
     config.attributes["url"] = url
     config.attributes["configure_logger"] = False
     command.upgrade(config, "head")
@@ -195,19 +217,21 @@ async def init(
 ) -> None:
     """(Re)build the template database and the seed uploads, then reset once.
 
-    With ``if_missing`` a complete (locked) template is kept (container
-    restarts); a half-built one from an interrupted run is rebuilt.
+    With ``if_missing`` a complete template built from this code's schema and
+    seed (its build stamp) is kept, as on a container restart; a half-built
+    or outdated one is rebuilt.
     """
+    stamp = await asyncio.to_thread(build_stamp)
     conn = await _maintenance(settings)
     try:
-        keep = if_missing and await _is_complete_template(conn, settings.template)
+        keep = if_missing and await _is_current_template(conn, settings.template, stamp)
         if not keep:
             await _drop(conn, settings.template)
             await conn.execute(text(f"CREATE DATABASE {_q(settings.template)}"))
     finally:
         await _close(conn)
     if keep:
-        log.info("template %s exists; skipping the seed", settings.template)
+        log.info("template %s is current (%s); skipping the seed", settings.template, stamp)
         await reset(settings)
         return
     url = settings.url(settings.template)
@@ -224,6 +248,8 @@ async def init(
     conn = await _maintenance(settings)
     try:
         locked = "WITH IS_TEMPLATE true ALLOW_CONNECTIONS false"
+        # The stamp is checked against _STAMP, so it is safe as a literal.
+        await conn.execute(text(f"COMMENT ON DATABASE {_q(settings.template)} IS '{stamp}'"))
         await conn.execute(text(f"ALTER DATABASE {_q(settings.template)} {locked}"))
     finally:
         await _close(conn)

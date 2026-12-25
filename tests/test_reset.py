@@ -14,7 +14,7 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
 from silkroad.db import make_engine
-from silkroad.reset import ResetSettings, init, reset, sync_tree
+from silkroad.reset import ResetSettings, build_stamp, init, reset, sync_tree
 from silkroad.schedule import next_run
 from silkroad.seed import SMALL
 from silkroad.settings import Settings, SettingsError
@@ -242,3 +242,17 @@ async def test_init_if_missing_rebuilds_a_half_built_template(
     engine = _app_engine()
     assert await _scalar(engine, "SELECT count(*) FROM orders") == SMALL.orders
     await engine.dispose()
+
+
+async def test_init_if_missing_rebuilds_an_outdated_template(
+    built: ResetSettings, settings: Settings
+) -> None:
+    before = {p: p.stat().st_mtime_ns for p in built.seed_uploads_dir.rglob("*.png")}
+    await _admin_sql(f"COMMENT ON DATABASE {LIVE}_template IS 'silkroad 0001 seed 1'")
+    await init(built, settings, scale=SMALL, if_missing=True)
+    after = {p: p.stat().st_mtime_ns for p in built.seed_uploads_dir.rglob("*.png")}
+    assert after.keys() == before.keys()
+    assert all(after[p] != before[p] for p in before)  # re-seeded
+    assert build_stamp().startswith("silkroad 0004 seed ")
+    await init(built, settings, scale=SMALL, if_missing=True)  # now current: kept
+    assert {p: p.stat().st_mtime_ns for p in built.seed_uploads_dir.rglob("*.png")} == after

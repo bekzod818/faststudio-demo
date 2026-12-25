@@ -51,20 +51,18 @@ class SellerAdmin(ModelAdmin, model=Seller):
     search_fields = ("name", "slug")
     list_filter = ("verified",)
     ordering = ("name",)
-    readonly_fields = ("owner_id", "created_at")
+    #: The owning account is set by the marketplace (seed) and never shown, so
+    #: visitors cannot take shops away from the shared seller account.
+    exclude = ("owner_id",)
+    readonly_fields = ("created_at",)
     column_labels = labels(
-        "name", "slug", "region_id", "owner_id", "verified", "logo", "description", "created_at"
+        "name", "slug", "region_id", "verified", "logo", "description", "created_at"
     )
     help_texts = {
         "verified": t(
             "Verified sellers passed the marketplace's document check.",
             "Tasdiqlangan sotuvchilar marketpleys hujjat tekshiruvidan o'tgan.",
             "Проверенные продавцы прошли проверку документов маркетплейса.",
-        ),
-        "owner_id": t(
-            "The admin account that manages this shop. Set by the marketplace.",
-            "Ushbu do'konni boshqaradigan admin akkaunti. Marketpleys belgilaydi.",
-            "Аккаунт, который управляет магазином. Назначается маркетплейсом.",
         ),
     }
     widgets = {"description": "textarea"}

@@ -42,8 +42,8 @@ BRANDING = Path(__file__).parent / "branding"
 THEME = Theme(
     primary="#0b6e8a",
     primary_dark="#4fc3d9",
-    logo=BRANDING / "logo.svg",
-    logo_dark=BRANDING / "logo-dark.svg",
+    logo=BRANDING / "mark.svg",
+    logo_dark=BRANDING / "mark-dark.svg",
     favicon=BRANDING / "favicon.png",
 )
 

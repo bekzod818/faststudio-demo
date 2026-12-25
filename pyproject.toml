@@ -66,6 +66,11 @@ testpaths = ["tests"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "session"
 asyncio_default_test_loop_scope = "session"
-addopts = "-ra --strict-markers"
-filterwarnings = ["error"]
+addopts = "-ra --strict-markers -m 'not e2e'"
+filterwarnings = [
+  "error",
+  # pytest-base-url (a pytest-playwright dependency) defines a session fixture
+  # as an instance method; harmless here, fixed upstream later.
+  "ignore:Session-scoped fixtures defined as instance methods:pytest.PytestRemovedIn10Warning",
+]
 markers = ["e2e: Playwright smoke tests against a running stack"]

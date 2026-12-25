@@ -8,6 +8,7 @@ from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import (
+    BigInteger,
     Boolean,
     CheckConstraint,
     Column,
@@ -16,7 +17,6 @@ from sqlalchemy import (
     Enum,
     ForeignKey,
     Integer,
-    Numeric,
     SmallInteger,
     String,
     Table,
@@ -208,8 +208,9 @@ class Order(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, index=True)
     ship_from: Mapped[time | None] = mapped_column(Time, default=None)
     ship_to: Mapped[time | None] = mapped_column(Time, default=None)
-    #: Plain NUMERIC (not the UZS adapter) so dashboard widgets can sum it.
-    total: Mapped[Decimal] = mapped_column(Numeric(14, 0), default=Decimal(0))
+    #: Whole som as an integer, without the UZS adapter: dashboard widgets sum
+    #: it, and an integer avoids asyncpg's Decimal('1E+4') for NUMERIC(p, 0).
+    total: Mapped[int] = mapped_column(BigInteger, default=0)
     note: Mapped[str] = mapped_column(String(500), default="")
 
     customer: Mapped[Customer] = relationship(back_populates="orders")
@@ -225,8 +226,8 @@ class OrderItem(Base):
     order_id: Mapped[int] = mapped_column(ForeignKey("orders.id"), primary_key=True)
     product_id: Mapped[int] = mapped_column(ForeignKey("products.id"), primary_key=True, index=True)
     quantity: Mapped[int] = mapped_column(Integer, default=1)
-    unit_price: Mapped[Decimal] = mapped_column(Numeric(14, 0))
-    line_total: Mapped[Decimal] = mapped_column(Numeric(14, 0))
+    unit_price: Mapped[Decimal] = mapped_column(UZS)
+    line_total: Mapped[Decimal] = mapped_column(UZS)
 
     order: Mapped[Order] = relationship(back_populates="items")
     product: Mapped[Product] = relationship(back_populates="order_items")

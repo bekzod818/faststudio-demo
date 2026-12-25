@@ -5,7 +5,6 @@ from __future__ import annotations
 import hashlib
 from collections.abc import AsyncIterator
 from dataclasses import replace
-from decimal import Decimal
 from pathlib import Path
 
 import pytest
@@ -116,7 +115,7 @@ async def _check(session: AsyncSession, uploads: Path) -> None:
         .join(OrderItem, OrderItem.order_id == Order.id)
         .group_by(Order.id)
     )
-    assert all(total == Decimal(lines) for total, lines in totals)
+    assert all(total == lines for total, lines in totals)
     phones = (await session.scalars(select(Customer.phone))).all()
     assert all(phone.startswith("+998 00 ") for phone in phones)
     emails = (await session.scalars(select(Customer.email))).all()

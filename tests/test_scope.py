@@ -90,9 +90,12 @@ async def test_seller_cannot_create_for_another_shop(client: Client, shops: Cata
     assert own.status_code == 201, own.text
 
 
-async def test_seller_owner_field_is_read_only(client: Client, shops: Catalog) -> None:
-    await _login(client, "seller")
+@pytest.mark.parametrize("username", ["seller", "admin"])
+async def test_seller_owner_is_excluded(client: Client, shops: Catalog, username: str) -> None:
+    # Nobody can see or reassign which account owns a shop (ModelAdmin.exclude).
+    await _login(client, username)
     path = f"/models/sellers/items/{shops.sellers[0]}"
+    assert "owner_id" not in (await client.get(path)).json()["data"]
     assert (await client.send("PATCH", path, {"owner_id": None})).status_code == 422
     assert (await client.send("PATCH", path, {"description": "Since 1890"})).status_code == 200
 

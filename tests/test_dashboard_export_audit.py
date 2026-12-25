@@ -68,3 +68,8 @@ async def test_customer_phone_and_email_are_redacted_in_audit(
     for secret in ("+998 99 123 45 67", "new@example.test", "c@example.test"):
         assert secret not in detail.text
         assert secret not in str(events)
+
+
+async def test_exports_are_capped(client: Client, demo: dict[str, int]) -> None:
+    await _login(client, "viewer")
+    assert (await client.get("/meta")).json()["max_export_rows"] == 25_000

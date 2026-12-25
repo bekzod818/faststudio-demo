@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import pytest
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from tests.conftest import Client, create_user
@@ -160,3 +161,25 @@ async def test_order_page_has_items_panel(client: Client, root: Catalog) -> None
     meta = await _meta(client)
     related = meta["orders"]["related"]
     assert [r["name"] for r in related] == ["items"]  # type: ignore[attr-defined]
+
+
+async def test_money_is_sent_as_plain_whole_som(
+    client: Client, root: Catalog, db: async_sessionmaker[AsyncSession]
+) -> None:
+    # asyncpg decodes numeric(14, 0) 1950000 as Decimal('1.95E+6'); the UZS
+    # adapter keeps scientific notation off the wire (proposed FastStudio issue).
+    async with db() as session, session.begin():
+        await session.execute(
+            text(
+                "INSERT INTO order_items (order_id, product_id, quantity, unit_price, "
+                "line_total) VALUES (:o, :p, 1, 1950000, 1950000)"
+            ),
+            {"o": root.orders[0], "p": root.products[0]},
+        )
+        await session.execute(text("UPDATE orders SET total = 10000"))
+    order = (await client.get(f"/models/orders/items/{root.orders[0]}")).json()
+    assert order["data"]["total"] == 10000
+    items = (await client.get("/models/order_items/items")).json()["items"]
+    assert items
+    assert {i["data"]["unit_price"] for i in items} == {"1950000"}
+    assert {i["data"]["line_total"] for i in items} == {"1950000"}

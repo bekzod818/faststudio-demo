@@ -71,7 +71,7 @@ async def make_catalog(
                 number=f"SR-{index:06d}",
                 customer_id=customer.id,
                 status=OrderStatus.PAID,
-                total=Decimal(150000),
+                total=150000,
             )
             session.add(order)
             await session.flush()
