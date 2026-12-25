@@ -5,11 +5,13 @@ from __future__ import annotations
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import timedelta
+from pathlib import Path
 
 from fastapi import FastAPI
 from faststudio import Admin
 from faststudio.contrib.audit import DatabaseAuditSink, audit_admin
 from faststudio.contrib.sessions import DatabaseSessionStore
+from faststudio.theme import Theme
 
 from silkroad.admin.accounts import ACCOUNT_ADMINS
 from silkroad.admin.catalog import CATALOG_ADMINS
@@ -17,7 +19,9 @@ from silkroad.admin.sales import SALES_ADMINS
 from silkroad.auth import DemoAuthBackend
 from silkroad.dashboard import DASHBOARD
 from silkroad.db import audit, auth, make_engine, make_session_maker, sessions
+from silkroad.ratelimit import WriteRateLimit
 from silkroad.settings import Settings
+from silkroad.storage import QuotaStorage
 from silkroad.types import FIELD_ADAPTERS
 
 TITLE = {
@@ -29,6 +33,15 @@ TITLE = {
 IDLE_TIMEOUT = timedelta(minutes=15)
 #: Enough for every order of the seeded year in one file.
 MAX_EXPORT_ROWS = 25_000
+BRANDING = Path(__file__).parent / "branding"
+#: Samarkand turquoise; both colors meet FastStudio's 4.5:1 contrast check.
+THEME = Theme(
+    primary="#0b6e8a",
+    primary_dark="#4fc3d9",
+    logo=BRANDING / "logo.svg",
+    logo_dark=BRANDING / "logo-dark.svg",
+    favicon=BRANDING / "favicon.png",
+)
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -55,6 +68,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def healthz() -> dict[str, str]:
         return {"status": "ok"}
 
+    app.add_middleware(
+        WriteRateLimit,
+        limit=settings.write_limit,
+        window_seconds=settings.write_window_seconds,
+    )
+    settings.uploads_dir.mkdir(parents=True, exist_ok=True)
+
     admin = Admin(
         app,
         session_maker=session_maker,
@@ -72,6 +92,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         sync_permissions_on_startup=True,
         dashboard=DASHBOARD,
         max_export_rows=MAX_EXPORT_ROWS,
+        storage=QuotaStorage(settings.uploads_dir, settings.upload_quota_bytes),
+        theme=THEME,
     )
     for model_admin in (*CATALOG_ADMINS, *SALES_ADMINS, *ACCOUNT_ADMINS):
         admin.register(model_admin)

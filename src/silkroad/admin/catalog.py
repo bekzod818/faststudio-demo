@@ -19,6 +19,7 @@ from silkroad.models import (
     Seller,
     Tag,
 )
+from silkroad.storage import IMAGE
 
 
 class RegionAdmin(ModelAdmin, model=Region):
@@ -67,6 +68,7 @@ class SellerAdmin(ModelAdmin, model=Seller):
         ),
     }
     widgets = {"description": "textarea"}
+    uploads = {"logo": IMAGE}
     related = ("products",)
     #: Holders see every shop; everyone else sees only the shops they own.
     extra_permissions = {"see_all": "See every seller's shops, products, orders and reviews"}
@@ -153,6 +155,7 @@ class ProductAdmin(ModelAdmin, model=Product):
         ),
     }
     widgets = {"color": "color", "description": "textarea", "attributes": "code"}
+    uploads = {"image": IMAGE}
     related = ("images", "reviews", "order_items")
     extra_permissions = {
         "publish": "Publish and unpublish products",
@@ -174,6 +177,7 @@ class ProductImageAdmin(ModelAdmin, model=ProductImage):
     search_fields = ("caption",)
     ordering = ("product_id", "position")
     column_labels = labels("caption", "product_id", "image", "position")
+    uploads = {"image": IMAGE}
 
     @classmethod
     async def visible_rows(cls, request: Request) -> ColumnElement[bool] | None:
