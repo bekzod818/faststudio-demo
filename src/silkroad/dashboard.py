@@ -5,7 +5,7 @@ from __future__ import annotations
 from faststudio.dashboard import Chart, Metric, RecentRecords
 
 from silkroad.i18n import t
-from silkroad.models import Customer, Order, OrderItem, Product
+from silkroad.models import Customer, Order, Product
 
 DASHBOARD = (
     Metric(Order, t("Orders", "Buyurtmalar", "Заказы")),
@@ -37,12 +37,11 @@ DASHBOARD = (
         t("Orders by status", "Buyurtmalar holati bo'yicha", "Заказы по статусам"),
         group_by="status",
     ),
-    Chart(
-        OrderItem,
+    RecentRecords(
+        Product,
         t("Top products by units sold", "Eng ko'p sotilgan mahsulotlar", "Топ товаров по продажам"),
-        group_by="product_id",
-        aggregate="sum",
-        field="quantity",
+        ordering=["-units_sold"],
+        fields=["name", "seller_id", "units_sold"],
         limit=10,
     ),
     Chart(

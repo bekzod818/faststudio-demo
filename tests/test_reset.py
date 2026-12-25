@@ -14,7 +14,8 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
 from silkroad.db import make_engine
-from silkroad.reset import ResetSettings, init, next_run, reset, sync_tree
+from silkroad.reset import ResetSettings, init, reset, sync_tree
+from silkroad.schedule import next_run
 from silkroad.seed import SMALL
 from silkroad.settings import Settings, SettingsError
 from tests.conftest import TEST_DATABASE_URL

@@ -124,6 +124,13 @@ async def _check(session: AsyncSession, uploads: Path) -> None:
     seller_id = await session.scalar(select(auth.user.id).where(auth.user.username == "seller"))
     owned = await session.scalar(select(func.count()).where(Seller.owner_id == seller_id))
     assert owned == DEMO_SELLER_SHOPS
+    mismatched = await session.scalar(
+        text(
+            "SELECT count(*) FROM products p WHERE p.units_sold <> coalesce("
+            "(SELECT sum(quantity) FROM order_items i WHERE i.product_id = p.id), 0)"
+        )
+    )
+    assert mismatched == 0
     images = await session.scalars(text("SELECT image FROM products"))
     assert all((uploads / key).is_file() for key in images)
 

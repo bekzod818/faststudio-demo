@@ -30,6 +30,7 @@ FIELD_LABELS: Mapping[str, dict[str, str]] = {
     "status": t("Status", "Holat", "Статус"),
     "price": t("Price, UZS", "Narx, so'm", "Цена, сум"),
     "stock": t("Stock", "Qoldiq", "Остаток"),
+    "units_sold": t("Units sold", "Sotilgan dona", "Продано, шт."),
     "attributes": t("Attributes", "Xususiyatlar", "Характеристики"),
     "image": t("Image", "Rasm", "Изображение"),
     "color": t("Main color", "Asosiy rang", "Основной цвет"),

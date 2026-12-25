@@ -48,6 +48,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection, create_async_engine
 
 from silkroad.app import create_app
 from silkroad.db import make_engine, make_session_maker
+from silkroad.schedule import next_run
 from silkroad.seed import FULL, SMALL, Scale, seed, sync_permissions
 from silkroad.settings import Settings, SettingsError
 
@@ -315,14 +316,6 @@ async def reset(settings: ResetSettings, *, now: datetime | None = None) -> None
         copied,
         deleted,
     )
-
-
-def next_run(now: datetime, interval_minutes: int) -> datetime:
-    """The next wall-clock multiple of the interval after ``now`` (UTC)."""
-    step = interval_minutes * 60
-    midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
-    elapsed = (now - midnight).total_seconds()
-    return midnight + timedelta(seconds=(int(elapsed // step) + 1) * step)
 
 
 async def loop(settings: ResetSettings) -> None:  # pragma: no cover - runs forever

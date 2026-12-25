@@ -363,6 +363,13 @@ class _Seeder:
             )
         await self._insert(Order, orders)
         await self._insert(OrderItem, items)
+        await self.session.execute(
+            text(
+                "UPDATE products SET units_sold = s.units FROM (SELECT product_id, "
+                "sum(quantity) AS units FROM order_items GROUP BY product_id) AS s "
+                "WHERE products.id = s.product_id"
+            )
+        )
 
     async def reviews(self) -> None:
         rows: list[Row] = []

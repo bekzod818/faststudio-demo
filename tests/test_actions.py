@@ -138,3 +138,17 @@ async def test_delete_selected_only_where_safe(client: Client, demo: dict[str, i
         if any(a["name"] == "delete_selected" for a in model.get("actions", []))
     }
     assert with_delete == {"tags", "promotions", "reviews"}
+
+
+async def test_status_changes_only_through_actions(
+    client: Client, demo: dict[str, int], db: async_sessionmaker[AsyncSession]
+) -> None:
+    catalog = await make_catalog(db, owners=(demo["seller"], None))
+    async with db() as session, session.begin():
+        product = await session.get(Product, catalog.products[0])
+        assert product is not None
+        product.stock = 0
+    await _login(client, "seller")
+    path = f"/models/products/items/{catalog.products[0]}"
+    assert (await client.send("PATCH", path, {"status": "PUBLISHED"})).status_code == 422
+    assert (await _run(client, "products", "publish", catalog.products[:1]))[0] == 409

@@ -105,11 +105,12 @@ class ProductAdmin(ModelAdmin, model=Product):
     name = t("Product", "Mahsulot", "Товар")
     name_plural = t("Products", "Mahsulotlar", "Товары")
     icon = "package"
-    list_display = ("id", "name", "sku", "seller_id", "status", "price", "stock", "published_at")
+    list_display = ("id", "name", "sku", "seller_id", "status", "price", "stock", "units_sold")
     search_fields = ("name", "sku")
     list_filter = ("status",)
     ordering = ("-created_at",)
-    readonly_fields = ("published_at", "created_at")
+    #: Status changes only through the Publish and Unpublish actions and their rules.
+    readonly_fields = ("status", "units_sold", "published_at", "created_at")
     many_to_many = ("tags",)
     column_labels = labels(
         "name",
@@ -119,6 +120,7 @@ class ProductAdmin(ModelAdmin, model=Product):
         "status",
         "price",
         "stock",
+        "units_sold",
         "attributes",
         "image",
         "color",

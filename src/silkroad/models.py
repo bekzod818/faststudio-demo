@@ -139,6 +139,8 @@ class Product(Base):
     )
     price: Mapped[Decimal] = mapped_column(UZS)
     stock: Mapped[int] = mapped_column(Integer, default=0)
+    #: Denormalized from order lines by the seed; drives the "Top products" widget.
+    units_sold: Mapped[int] = mapped_column(Integer, default=0, server_default="0", index=True)
     attributes: Mapped[dict[str, Any]] = mapped_column(Attributes, default=dict)
     image: Mapped[str | None] = mapped_column(String(200), default=None)
     color: Mapped[str | None] = mapped_column(HexColor, default=None)

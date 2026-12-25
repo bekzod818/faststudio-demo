@@ -1,0 +1,63 @@
+:root {
+  color-scheme: light dark;
+  --bg: #fcfcfc;
+  --fg: #1f2937;
+  --muted: #4b5563;
+  --card: #ffffff;
+  --line: #e5e7eb;
+  --primary: #0b6e8a;
+  --on-primary: #ffffff;
+  --warn-bg: #fff7e6;
+  --warn-line: #f0b35a;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0a0d14;
+    --fg: #f3f4f6;
+    --muted: #c4c9d1;
+    --card: #121722;
+    --line: #273042;
+    --primary: #4fc3d9;
+    --on-primary: #0a0d14;
+    --warn-bg: #2a2111;
+    --warn-line: #b7862f;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  font: 16px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif;
+  background: var(--bg);
+  color: var(--fg);
+}
+main { max-width: 760px; margin: 0 auto; padding: 32px 20px 48px; }
+header { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+header img { height: 40px; width: auto; }
+nav.lang a { margin-left: 12px; color: var(--muted); }
+nav.lang a[aria-current="true"] { color: var(--fg); font-weight: 700; text-decoration: none; }
+h1 { font-size: 1.7rem; margin: 28px 0 8px; }
+p.lead { color: var(--muted); margin-top: 0; }
+.banner {
+  border: 1px solid var(--warn-line);
+  background: var(--warn-bg);
+  border-radius: 10px;
+  padding: 12px 16px;
+  margin: 20px 0;
+}
+table { width: 100%; border-collapse: collapse; background: var(--card); border-radius: 10px; overflow: hidden; }
+th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-size: .85rem; text-transform: uppercase; letter-spacing: .03em; color: var(--muted); }
+code { font: 600 .95rem ui-monospace, SFMono-Regular, Menlo, monospace; }
+a.button {
+  display: inline-block;
+  margin: 24px 0 8px;
+  padding: 12px 20px;
+  border-radius: 10px;
+  background: var(--primary);
+  color: var(--on-primary);
+  font-weight: 700;
+  text-decoration: none;
+}
+a.button:focus-visible, nav.lang a:focus-visible, footer a:focus-visible { outline: 3px solid var(--primary); outline-offset: 3px; }
+footer { margin-top: 32px; color: var(--muted); font-size: .9rem; }
+footer a { color: inherit; }

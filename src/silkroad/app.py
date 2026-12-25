@@ -8,6 +8,7 @@ from datetime import timedelta
 from pathlib import Path
 
 from fastapi import FastAPI
+from fastapi.staticfiles import StaticFiles
 from faststudio import Admin
 from faststudio.contrib.audit import DatabaseAuditSink, audit_admin
 from faststudio.contrib.sessions import DatabaseSessionStore
@@ -19,6 +20,9 @@ from silkroad.admin.sales import SALES_ADMINS
 from silkroad.auth import DemoAuthBackend
 from silkroad.dashboard import DASHBOARD
 from silkroad.db import audit, auth, make_engine, make_session_maker, sessions
+from silkroad.headers import HostSecurityHeaders
+from silkroad.landing import HERE as LANDING
+from silkroad.landing import make_router
 from silkroad.ratelimit import WriteRateLimit
 from silkroad.settings import Settings
 from silkroad.storage import QuotaStorage
@@ -68,6 +72,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def healthz() -> dict[str, str]:
         return {"status": "ok"}
 
+    app.include_router(make_router(settings.reset_interval_minutes))
+    app.mount("/assets", StaticFiles(directory=LANDING / "static"), name="assets")
+    app.mount("/brand", StaticFiles(directory=BRANDING), name="brand")
+    app.add_middleware(HostSecurityHeaders)
     app.add_middleware(
         WriteRateLimit,
         limit=settings.write_limit,
