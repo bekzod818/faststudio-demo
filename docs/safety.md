@@ -56,8 +56,8 @@ read-only because of the hooks above. It cannot lock other visitors out.
 
 The client IP comes from Caddy's `X-Forwarded-For`. Caddy sets that header
 itself and ignores one sent by the client. The app is not published to the
-host, and uvicorn trusts the header only from the `edge` network, which holds
-just Caddy and the app (`FORWARDED_ALLOW_IPS`). The demo's own limits count
+host, and uvicorn trusts the header only from Caddy's fixed address on the
+`edge` network, which holds just Caddy and the app (`FORWARDED_ALLOW_IPS`). The demo's own limits count
 IPv6 clients per /64, because one host usually controls a whole /64;
 FastStudio's sign-in limit counts each address.
 

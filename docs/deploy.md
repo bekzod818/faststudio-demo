@@ -73,6 +73,7 @@ Put these in `.env` next to `compose.yaml`. All of them are optional except
 | `SILKROAD_WRITE_LIMIT` / `SILKROAD_WRITE_WINDOW_SECONDS` | `60` / `600` | Writes per client IP per window |
 | `SILKROAD_EXPORT_LIMIT` | `10` | Exports per client IP per window |
 | `SILKROAD_EDGE_SUBNET` | `172.30.89.0/28` | Private subnet between Caddy and the app; change it only if it collides with one of yours |
+| `SILKROAD_CADDY_IP` | `172.30.89.10` | Caddy's address in that subnet, the only one the app trusts for `X-Forwarded-For`; change it together with the subnet |
 | `SILKROAD_UPLOAD_QUOTA_BYTES` | `209715200` | Total size of uploaded files (200 MiB) |
 
 The app and the reset job read the same interval, so the landing page's banner
