@@ -1,0 +1,182 @@
+"""Regions, cities, sellers, categories, tags, products and promotions."""
+
+from __future__ import annotations
+
+from faststudio import ModelAdmin
+
+from silkroad.i18n import labels, t
+from silkroad.models import (
+    Category,
+    City,
+    Product,
+    ProductImage,
+    Promotion,
+    Region,
+    Seller,
+    Tag,
+)
+
+
+class RegionAdmin(ModelAdmin, model=Region):
+    name = t("Region", "Viloyat", "Регион")
+    name_plural = t("Regions", "Viloyatlar", "Регионы")
+    icon = "map-pin"
+    list_display = ("id", "name", "code")
+    search_fields = ("name", "code")
+    ordering = ("name",)
+    column_labels = labels("name", "code")
+    related = ("cities",)
+
+
+class CityAdmin(ModelAdmin, model=City):
+    name = t("City", "Shahar", "Город")
+    name_plural = t("Cities", "Shaharlar", "Города")
+    icon = "building-2"
+    list_display = ("id", "name", "region_id")
+    search_fields = ("name",)
+    ordering = ("name",)
+    column_labels = labels("name", "region_id")
+
+
+class SellerAdmin(ModelAdmin, model=Seller):
+    name = t("Seller", "Sotuvchi", "Продавец")
+    name_plural = t("Sellers", "Sotuvchilar", "Продавцы")
+    icon = "users"
+    list_display = ("id", "name", "region_id", "verified", "created_at")
+    search_fields = ("name", "slug")
+    list_filter = ("verified",)
+    ordering = ("name",)
+    readonly_fields = ("owner_id", "created_at")
+    column_labels = labels(
+        "name", "slug", "region_id", "owner_id", "verified", "logo", "description", "created_at"
+    )
+    help_texts = {
+        "verified": t(
+            "Verified sellers passed the marketplace's document check.",
+            "Tasdiqlangan sotuvchilar marketpleys hujjat tekshiruvidan o'tgan.",
+            "Проверенные продавцы прошли проверку документов маркетплейса.",
+        ),
+        "owner_id": t(
+            "The admin account that manages this shop. Set by the marketplace.",
+            "Ushbu do'konni boshqaradigan admin akkaunti. Marketpleys belgilaydi.",
+            "Аккаунт, который управляет магазином. Назначается маркетплейсом.",
+        ),
+    }
+    widgets = {"description": "textarea"}
+    related = ("products",)
+
+
+class CategoryAdmin(ModelAdmin, model=Category):
+    name = t("Category", "Kategoriya", "Категория")
+    name_plural = t("Categories", "Kategoriyalar", "Категории")
+    icon = "folder"
+    list_display = ("id", "name", "parent_id")
+    search_fields = ("name",)
+    ordering = ("name",)
+    column_labels = labels("name", "parent_id", "description")
+    widgets = {"description": "textarea"}
+    related = ("children",)
+
+
+class TagAdmin(ModelAdmin, model=Tag):
+    name = t("Tag", "Teg", "Тег")
+    name_plural = t("Tags", "Teglar", "Теги")
+    icon = "tag"
+    list_display = ("id", "name")
+    search_fields = ("name",)
+    ordering = ("name",)
+    column_labels = labels("name")
+
+
+class ProductAdmin(ModelAdmin, model=Product):
+    name = t("Product", "Mahsulot", "Товар")
+    name_plural = t("Products", "Mahsulotlar", "Товары")
+    icon = "package"
+    list_display = ("id", "name", "sku", "seller_id", "status", "price", "stock", "published_at")
+    search_fields = ("name", "sku")
+    list_filter = ("status",)
+    ordering = ("-created_at",)
+    readonly_fields = ("published_at", "created_at")
+    many_to_many = ("tags",)
+    column_labels = labels(
+        "name",
+        "sku",
+        "seller_id",
+        "category_id",
+        "status",
+        "price",
+        "stock",
+        "attributes",
+        "image",
+        "color",
+        "description",
+        "published_at",
+        "created_at",
+        "tags",
+    )
+    help_texts = {
+        "sku": t(
+            "Stock keeping unit, unique across the marketplace.",
+            "Marketpleys bo'yicha yagona artikul.",
+            "Артикул, уникальный по всему маркетплейсу.",
+        ),
+        "price": t(
+            "Whole Uzbek som, no tiyin.",
+            "Butun so'mda, tiyinsiz.",
+            "В целых сумах, без тийинов.",
+        ),
+        "attributes": t(
+            'Up to 20 flat attributes, e.g. {"material": "clay", "width_cm": 30}.',
+            'Ko\'pi bilan 20 ta xususiyat, masalan {"material": "loy", "width_cm": 30}.',
+            'До 20 характеристик, например {"material": "глина", "width_cm": 30}.',
+        ),
+        "color": t(
+            "The product's main color as #rrggbb.",
+            "Mahsulotning asosiy rangi, #rrggbb ko'rinishida.",
+            "Основной цвет товара в виде #rrggbb.",
+        ),
+        "published_at": t(
+            "Set by the Publish action.",
+            "Nashr qilish amali belgilaydi.",
+            "Заполняется действием «Опубликовать».",
+        ),
+    }
+    widgets = {"color": "color", "description": "textarea", "attributes": "code"}
+    related = ("images", "reviews", "order_items")
+
+
+class ProductImageAdmin(ModelAdmin, model=ProductImage):
+    name = t("Product image", "Mahsulot rasmi", "Фото товара")
+    name_plural = t("Product images", "Mahsulot rasmlari", "Фото товаров")
+    icon = "image"
+    list_display = ("id", "product_id", "caption", "position")
+    search_fields = ("caption",)
+    ordering = ("product_id", "position")
+    column_labels = labels("caption", "product_id", "image", "position")
+
+
+class PromotionAdmin(ModelAdmin, model=Promotion):
+    name = t("Promotion", "Aksiya", "Акция")
+    name_plural = t("Promotions", "Aksiyalar", "Акции")
+    icon = "credit-card"
+    list_display = ("id", "code", "name", "discount_percent", "valid_from", "valid_to", "active")
+    search_fields = ("code", "name")
+    list_filter = ("active",)
+    ordering = ("-valid_from",)
+    many_to_many = ("products",)
+    column_labels = labels(
+        "code", "name", "discount_percent", "valid_from", "valid_to", "active", "products"
+    )
+    help_texts = {"discount_percent": t("1 to 90.", "1 dan 90 gacha.", "От 1 до 90.")}
+
+
+CATALOG_ADMINS: tuple[type[ModelAdmin], ...] = (
+    RegionAdmin,
+    CityAdmin,
+    SellerAdmin,
+    CategoryAdmin,
+    TagAdmin,
+    ProductAdmin,
+    ProductImageAdmin,
+    PromotionAdmin,
+)

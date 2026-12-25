@@ -12,9 +12,12 @@ from faststudio.contrib.audit import DatabaseAuditSink, audit_admin
 from faststudio.contrib.sessions import DatabaseSessionStore
 
 from silkroad.admin.accounts import ACCOUNT_ADMINS
+from silkroad.admin.catalog import CATALOG_ADMINS
+from silkroad.admin.sales import SALES_ADMINS
 from silkroad.auth import DemoAuthBackend
 from silkroad.db import audit, auth, make_engine, make_session_maker, sessions
 from silkroad.settings import Settings
+from silkroad.types import FIELD_ADAPTERS
 
 TITLE = {
     "en": "Silk Road Market · demo",
@@ -60,8 +63,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         audit_log=DatabaseAuditSink(audit),
         locales=("en", "uz", "ru"),
         default_locale="en",
+        field_adapters=FIELD_ADAPTERS,
     )
-    for model_admin in ACCOUNT_ADMINS:
+    for model_admin in (*CATALOG_ADMINS, *SALES_ADMINS, *ACCOUNT_ADMINS):
         admin.register(model_admin)
     admin.register(audit_admin(audit))
     app.state.admin = admin
