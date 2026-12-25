@@ -260,3 +260,17 @@ class Promotion(Base):
     active: Mapped[bool] = mapped_column(Boolean, default=True)
 
     products: Mapped[list[Product]] = relationship(secondary=promotion_products)
+
+
+class Snapshot(Base):
+    """One row: the instant the seeded dates are relative to (see docs/reset.md).
+
+    The seed writes dates relative to a fixed anchor so it is deterministic;
+    every reset shifts them by ``now - anchor_at`` so charts always show the
+    last twelve months. Not registered in the admin.
+    """
+
+    __tablename__ = "silkroad_snapshot"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    anchor_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))

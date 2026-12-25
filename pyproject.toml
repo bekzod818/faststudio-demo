@@ -46,6 +46,8 @@ ignore = ["ANN401", "RUF001"]
 [tool.ruff.lint.per-file-ignores]
 # ModelAdmin options are declarative class settings (typed ClassVar upstream).
 "src/silkroad/admin/*.py" = ["RUF012"]
+# Seed data is reproducible on purpose (random.Random(SEED)), never secret.
+"src/silkroad/seed/*.py" = ["S311"]
 "tests/**" = ["S101", "S105", "S106", "ANN"]
 
 [tool.mypy]
