@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.requests import Request
 
 from silkroad.i18n import t
-from silkroad.models import Order, OrderStatus, Product, ProductStatus
+from silkroad.models import Order, OrderStatus, Product, ProductStatus, Seller
 
 #: A discount never takes a price below this many som.
 MIN_PRICE = Decimal(1000)
@@ -154,3 +154,28 @@ def _discount(percent: int) -> object:
 
 discount_10 = _discount(10)
 discount_20 = _discount(20)
+
+
+def _verification(verified: bool) -> object:
+    label = (
+        t("Verify", "Tasdiqlash", "Подтвердить")
+        if verified
+        else t("Remove verification", "Tasdiqni olib tashlash", "Снять подтверждение")
+    )
+
+    @action(label=label, permission="verify", placement="both")
+    async def run(request: Request, _session: AsyncSession, sellers: Sequence[Seller]) -> str:
+        for seller in sellers:
+            seller.verified = verified
+        return _say(
+            request,
+            t("{n} shop(s) updated.", "{n} ta do'kon yangilandi.", "Обновлено магазинов: {n}."),
+            n=len(sellers),
+        )
+
+    run.__name__ = "verify" if verified else "unverify"
+    return run
+
+
+verify = _verification(True)
+unverify = _verification(False)

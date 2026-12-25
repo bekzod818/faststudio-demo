@@ -33,6 +33,19 @@ TITLE = {
     "uz": "Silk Road Market · demo",
     "ru": "Silk Road Market · демо",
 }
+
+
+class AuditAdmin(audit_admin(audit)):  # type: ignore[misc]
+    """The audit log without visitor IP addresses or typed usernames.
+
+    Every visitor can sign in as ``admin``, so the log must not show other
+    visitors' addresses, or what they typed into the username field of a
+    failed sign-in (perhaps a real e-mail address).
+    """
+
+    exclude = ("client", "submitted_username")
+
+
 #: Signed-in visitors who stop clicking are signed out after this long.
 IDLE_TIMEOUT = timedelta(minutes=15)
 #: Enough for every order of the seeded year in one file.
@@ -80,6 +93,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         WriteRateLimit,
         limit=settings.write_limit,
         window_seconds=settings.write_window_seconds,
+        export_limit=settings.export_limit,
     )
     settings.uploads_dir.mkdir(parents=True, exist_ok=True)
 
@@ -105,7 +119,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     for model_admin in (*CATALOG_ADMINS, *SALES_ADMINS, *ACCOUNT_ADMINS):
         admin.register(model_admin)
-    admin.register(audit_admin(audit))
+    admin.register(AuditAdmin)
     app.state.admin = admin
     app.state.session_maker = session_maker
     return app

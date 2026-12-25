@@ -1,0 +1,16 @@
+# Keeps pinned versions current: base images (by digest), Actions (by commit)
+# and Python dependencies. Each update runs the full CI, e2e included.
+version: 2
+updates:
+  - package-ecosystem: docker
+    directory: /
+    schedule: {interval: weekly}
+  - package-ecosystem: docker-compose
+    directory: /
+    schedule: {interval: weekly}
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: {interval: weekly}
+  - package-ecosystem: uv
+    directory: /
+    schedule: {interval: weekly}

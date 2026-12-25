@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import io
 from collections.abc import AsyncIterator
 from pathlib import Path
@@ -82,12 +83,13 @@ async def _chunks(*parts: bytes) -> AsyncIterator[bytes]:
 
 
 async def test_quota_refuses_when_full(tmp_path: Path) -> None:
-    storage = QuotaStorage(tmp_path, quota_bytes=100)
+    storage = QuotaStorage(tmp_path, quota_bytes=100, max_file_bytes=60)
     await storage.save("a" * 32 + "/one.png", _chunks(b"x" * 60))
     with pytest.raises(StorageUnavailable):
         await storage.save("b" * 32 + "/two.png", _chunks(b"y" * 30, b"y" * 30))
     assert directory_size(tmp_path) == 60  # nothing kept from the refused file
     await storage.save("c" * 32 + "/three.png", _chunks(b"z" * 40))
+    assert directory_size(tmp_path) == 100
     with pytest.raises(StorageUnavailable):
         await storage.save("d" * 32 + "/four.png", _chunks(b"w"))
 
@@ -105,3 +107,25 @@ async def test_quota_answers_503_over_http(
 def test_quota_must_be_positive(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="quota"):
         QuotaStorage(tmp_path, quota_bytes=0)
+    with pytest.raises(ValueError, match="quota"):
+        QuotaStorage(tmp_path, quota_bytes=10, max_file_bytes=11)
+
+
+async def test_a_slow_upload_does_not_block_others(tmp_path: Path) -> None:
+    storage = QuotaStorage(tmp_path, quota_bytes=100, max_file_bytes=40)
+    release = asyncio.Event()
+
+    async def slow() -> AsyncIterator[bytes]:
+        yield b"s"
+        await release.wait()  # a client sending one byte now and then
+        yield b"s"
+
+    stalled = asyncio.create_task(storage.save("a" * 32 + "/slow.png", slow()))
+    await asyncio.sleep(0)
+    await asyncio.wait_for(storage.save("b" * 32 + "/fast.png", _chunks(b"f" * 40)), 1)
+    # The slow upload reserved 40 (its 1 written byte counts twice), 40 written: 19 left.
+    with pytest.raises(StorageUnavailable):
+        await storage.save("c" * 32 + "/third.png", _chunks(b"t" * 20))
+    release.set()
+    await stalled
+    await storage.save("d" * 32 + "/fourth.png", _chunks(b"t" * 10))  # reservation released

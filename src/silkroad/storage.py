@@ -36,22 +36,34 @@ def directory_size(root: Path) -> int:
 
 
 class QuotaStorage:
-    """A ``Storage`` that delegates to ``LocalStorage`` within a byte quota."""
+    """A ``Storage`` that delegates to ``LocalStorage`` within a byte quota.
 
-    def __init__(self, root: Path, quota_bytes: int) -> None:
-        if quota_bytes <= 0:
-            raise ValueError("quota_bytes must be positive")
+    Each save reserves up to ``max_file_bytes`` of the remaining room under a
+    short lock, then streams outside the lock and may write only what it
+    reserved. A slow client therefore holds its reservation, never the lock.
+    """
+
+    def __init__(self, root: Path, quota_bytes: int, max_file_bytes: int = IMAGE.max_bytes) -> None:
+        if quota_bytes <= 0 or not 0 < max_file_bytes <= quota_bytes:
+            raise ValueError("quota_bytes must be positive and at least max_file_bytes")
         self._root = root
         self._quota = quota_bytes
+        self._max_file = max_file_bytes
         self._inner = LocalStorage(root)
         self._lock = asyncio.Lock()
+        self._reserved = 0
 
     async def save(self, key: str, chunks: AsyncIterator[bytes]) -> None:
-        async with self._lock:  # one upload at a time keeps the count honest
+        async with self._lock:
             used = await asyncio.to_thread(directory_size, self._root)
-            if used >= self._quota:
+            room = min(self._max_file, self._quota - used - self._reserved)
+            if room <= 0:
                 raise StorageUnavailable("upload quota reached")
-            await self._inner.save(key, self._counted(chunks, self._quota - used))
+            self._reserved += room
+        try:
+            await self._inner.save(key, self._counted(chunks, room))
+        finally:
+            self._reserved -= room
 
     @staticmethod
     async def _counted(chunks: AsyncIterator[bytes], room: int) -> AsyncIterator[bytes]:

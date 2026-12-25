@@ -6,7 +6,7 @@ import httpx
 import pytest
 from fastapi import FastAPI
 
-from silkroad.ratelimit import WriteRateLimit
+from silkroad.ratelimit import WriteRateLimit, client_key
 from silkroad.settings import Settings
 from tests.conftest import Client
 
@@ -78,3 +78,34 @@ async def test_login_limit_is_per_ip(app: FastAPI) -> None:
         statuses = [(await a.login("admin", "wrong-password")).status_code for _ in range(8)]
         assert 429 in statuses
         assert (await v.login("admin", "silkroad-admin")).status_code == 200
+
+
+@pytest.mark.parametrize(
+    ("first", "second", "same"),
+    [
+        ("2001:db8:1:2::1", "2001:db8:1:2:ffff::9", True),  # one /64, one budget
+        ("2001:db8:1:2::1", "2001:db8:1:3::1", False),
+        ("::ffff:203.0.113.5", "203.0.113.5", True),
+        ("203.0.113.5", "203.0.113.6", False),
+        ("not-an-ip", "not-an-ip", True),
+    ],
+)
+def test_client_key(first: str, second: str, same: bool) -> None:
+    assert (client_key(first) == client_key(second)) is same
+
+
+async def test_exports_have_their_own_budget(settings: Settings, db: object) -> None:
+    from dataclasses import replace
+
+    from silkroad.app import create_app
+
+    app = create_app(replace(settings, export_limit=2))
+    async with app.router.lifespan_context(app), _client(app, "203.0.113.9") as visitor:
+        path = "/admin/api/v1/models/orders/export"
+        statuses = [
+            (await visitor.get(path, params={"format": "xlsx"})).status_code for _ in range(3)
+        ]
+        assert 429 not in statuses[:2]
+        assert statuses[2] == 429
+        assert (await visitor.get("/admin/api/v1/models/orders/items")).status_code != 429
+        assert (await visitor.post("/admin/api/v1/auth/logout")).status_code != 429

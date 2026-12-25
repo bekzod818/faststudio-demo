@@ -16,6 +16,8 @@ something, the gap is listed at the end as a proposed FastStudio issue.
 | Demo accounts cannot be changed | No password change, no sign-out-everywhere, no account management: `DemoAuthBackend` turns these capabilities off, so the endpoints answer 404 | `test_accounts_readonly.py` |
 | Users, groups and permissions are view-only for everyone | `_ReadOnly` admins: `can_create`, `can_edit` and `can_delete` are false, and the permission hooks return false as well | `test_accounts_readonly.py` |
 | Nobody can see or reassign which account owns a shop | `SellerAdmin.exclude = ("owner_id",)` | `test_scope.py` |
+| Only the marketplace verifies shops | `verified` is read-only; the Verify actions need `sellers.verify`, which the Seller group lacks | `test_actions.py` |
+| The audit log shows no visitor IP addresses or typed usernames | `AuditAdmin` excludes `client` and `submitted_username` (a failed sign-in may hold a real e-mail address) | `test_dashboard_export_audit.py` |
 | The seller account sees only its own three shops | `visible_rows` hooks in `scope.py`: lists, choices, records and writes | `test_scope.py` |
 
 The `admin` account holds every permission, but the account models stay
@@ -28,7 +30,7 @@ read-only because of the hooks above. It cannot lock other visitors out.
 | Everything resets every 30 minutes | Template database plus an atomic rename swap ([reset.md](reset.md)) | `test_reset.py` |
 | Only fictional data | Deterministic seed from curated lists of fictional names; e-mail addresses use the reserved `example.com` (customers) and `.test` (demo accounts) domains | `test_seed.py` |
 | Bounded text | Every string column has a length limit, and FastStudio validates lengths before writing | `test_admin_models.py` |
-| Bounded JSON | The `Attributes` adapter allows at most 20 flat keys and 2 KB | `test_admin_models.py` |
+| Bounded JSON | The `Attributes` adapter allows at most 20 flat keys, finite numbers and 2 KB | `test_admin_models.py` |
 | Product status changes only through the Publish and Unpublish actions | `status` is read-only; the actions check stock | `test_actions.py` |
 | Stock and quantities stay valid | `CHECK` constraints in the database (409) | `test_admin_models.py` |
 | Personal fields are masked in the audit log | `CustomerAdmin.audit_redact = ("phone", "email")` | `test_dashboard_export_audit.py` |
@@ -39,8 +41,8 @@ read-only because of the hooks above. It cannot lock other visitors out.
 | Protection | How | Test |
 |---|---|---|
 | Images only, at most 1 MB each | `Upload(kind="image", max_bytes=1_000_000)`; FastStudio checks file signatures | `test_uploads.py` |
-| Total upload quota (200 MiB by default) | `QuotaStorage` counts bytes while streaming and answers 503 once full; the reset restores the seed files | `test_uploads.py` |
-| Request bodies are at most 2 MB at the proxy | Caddy `request_body max_size 2MB` | manual |
+| Total upload quota (200 MiB by default) | `QuotaStorage` reserves room for each upload under a short lock, streams outside it, and answers 503 once full; a slow upload blocks no one; the reset restores the seed files | `test_uploads.py` |
+| Request bodies are at most 2 MB, and must arrive within 30 s | Caddy `request_body max_size 2MB`, `timeouts read_body 30s` | manual |
 | Uploaded files are served only through the admin | FastStudio serves them with permissions, row scope and a sandbox CSP | FastStudio's own tests |
 
 ## Request rates
@@ -49,15 +51,25 @@ read-only because of the hooks above. It cannot lock other visitors out.
 |---|---|---|
 | Sign-in attempts | FastStudio's default: 5 per 15 minutes per client and username, and 30 per 15 minutes per client IP (successful sign-ins count too) | FastStudio's own tests |
 | Writes | `WriteRateLimit` middleware: 60 POST/PUT/PATCH/DELETE requests per 10 minutes per client IP under `/admin/api/`, then 429 with `Retry-After` | `test_ratelimit.py` |
-| One upload at a time per account per process | FastStudio's default | FastStudio's own tests |
+| Exports | `WriteRateLimit`: 10 exports per 10 minutes per client IP (each builds up to 25,000 rows) | `test_ratelimit.py` |
+| One upload, one export at a time per account per process | FastStudio's default | FastStudio's own tests |
 
-The client IP comes from Caddy's `X-Forwarded-For`. The app port is published
-only on the compose network, so no other peer can set that header.
+The client IP comes from Caddy's `X-Forwarded-For`. Caddy sets that header
+itself and ignores one sent by the client. The app is not published to the
+host, and uvicorn trusts the header only from the `edge` network, which holds
+just Caddy and the app (`FORWARDED_ALLOW_IPS`). The demo's own limits count
+IPv6 clients per /64, because one host usually controls a whole /64;
+FastStudio's sign-in limit counts each address.
+
+Docker can hide real client addresses: with its default userland proxy, IPv6
+clients (and some setups' IPv4 clients) all arrive with the bridge gateway's
+address and would share one budget. [deploy.md](deploy.md#client-addresses)
+shows how to check and fix this.
 
 Known effects on shared accounts:
 
 - Visitors behind one IP address (an office, a school, conference Wi-Fi) share
-  30 sign-ins per 15 minutes and 60 writes per 10 minutes.
+  30 sign-ins per 15 minutes, 60 writes and 10 exports per 10 minutes.
 - Visitors signed in as `seller` at the same moment share the one-upload rule,
   so a second simultaneous upload gets a 429.
 
@@ -76,13 +88,18 @@ All limiters are in memory, so the app runs as a single uvicorn worker.
 ## Secrets
 
 - No secret is in the repository. `docker compose up` generates a random
-  `FASTSTUDIO_SECRET_KEY` and random database passwords once, into the `keys`
-  volume (`silkroad.keys`).
+  `FASTSTUDIO_SECRET_KEY` and random database passwords once (`silkroad.keys`)
+  into two volumes. The app mounts only `keys` (its secret key and its own
+  database password). The superuser and reset passwords are in `db_keys`,
+  which only PostgreSQL and the init and reset jobs mount; none of these is
+  reachable from outside.
 - The app connects as `silkroad_app`. That role can read and write rows, but it
   cannot create databases or roles, and it is not the owner of the tables.
 - Only the reset job connects as `silkroad_reset` (`CREATEDB`, plus
   `pg_signal_backend` to end sessions during the swap).
-- PostgreSQL is not published to the host.
+- PostgreSQL is not published to the host and is not on the `edge` network.
+- Base images are pinned by digest and GitHub Actions by commit; Dependabot
+  proposes updates, and each one runs the full CI.
 
 ## Gaps in FastStudio 1.0 (proposed issues)
 

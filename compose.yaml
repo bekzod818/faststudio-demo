@@ -1,6 +1,8 @@
 # Silk Road Market: docker compose up
 #
-# keys   generates this deployment's random secrets once (volume "keys")
+# keys   generates this deployment's random secrets once: volume "keys" for
+#        the app (secret key, app password), "db_keys" for postgres and the
+#        reset jobs (superuser and reset role passwords)
 # postgres  PostgreSQL 17, not published to the host
 # init   builds the seeded template database and the live database once
 # app    FastAPI + FastStudio, reachable only through caddy
@@ -10,7 +12,7 @@
 x-app: &app
   build: .
   image: silkroad-demo:latest
-  environment:
+  environment: &app-env
     SILKROAD_DATABASE_NAME: silkroad
     SILKROAD_UPLOADS_DIR: /data/uploads
     SILKROAD_SEED_UPLOADS_DIR: /data/seed-uploads
@@ -18,10 +20,12 @@ x-app: &app
     SILKROAD_RESET_INTERVAL_MINUTES: ${SILKROAD_RESET_INTERVAL_MINUTES:-30}
     SILKROAD_WRITE_LIMIT: ${SILKROAD_WRITE_LIMIT:-60}
     SILKROAD_WRITE_WINDOW_SECONDS: ${SILKROAD_WRITE_WINDOW_SECONDS:-600}
+    SILKROAD_EXPORT_LIMIT: ${SILKROAD_EXPORT_LIMIT:-10}
     SILKROAD_UPLOAD_QUOTA_BYTES: ${SILKROAD_UPLOAD_QUOTA_BYTES:-209715200}
   volumes:
     - keys:/run/silkroad/keys:ro
     - uploads:/data/uploads
+  networks: [default]
   read_only: true
   tmpfs:
     - /tmp
@@ -33,21 +37,22 @@ x-app: &app
 services:
   keys:
     <<: *app
-    entrypoint: ["python", "-m", "silkroad.keys", "/run/silkroad/keys"]
+    entrypoint: ["python", "-m", "silkroad.keys", "/run/silkroad/keys", "/run/silkroad/db-keys"]
     command: []
     user: "10001"
     volumes:
       - keys:/run/silkroad/keys
+      - db_keys:/run/silkroad/db-keys
     restart: "no"
 
   postgres:
-    image: postgres:17
+    image: postgres:17@sha256:00bac32e99d4924150fa2a55aa5ae7ef0cea493b04f9484af55219ca20152a57
     environment:
       POSTGRES_USER: postgres
-      POSTGRES_PASSWORD_FILE: /run/silkroad/keys/postgres_password
+      POSTGRES_PASSWORD_FILE: /run/silkroad/db-keys/postgres_password
     volumes:
       - pgdata:/var/lib/postgresql/data
-      - keys:/run/silkroad/keys:ro
+      - db_keys:/run/silkroad/db-keys:ro
       - ./docker/postgres:/docker-entrypoint-initdb.d:ro
     depends_on:
       keys:
@@ -63,6 +68,7 @@ services:
     command: ["python", "-m", "silkroad.reset", "init", "--if-missing"]
     volumes:
       - keys:/run/silkroad/keys:ro
+      - db_keys:/run/silkroad/db-keys:ro
       - uploads:/data/uploads
       - seed_uploads:/data/seed-uploads
     depends_on:
@@ -72,6 +78,12 @@ services:
 
   app:
     <<: *app
+    # Caddy reaches the app only over "edge"; the app trusts X-Forwarded-For
+    # only from that subnet (uvicorn reads FORWARDED_ALLOW_IPS).
+    networks: [default, edge]
+    environment:
+      <<: *app-env
+      FORWARDED_ALLOW_IPS: ${SILKROAD_EDGE_SUBNET:-172.30.89.0/28}
     depends_on:
       init:
         condition: service_completed_successfully
@@ -85,6 +97,7 @@ services:
     command: ["python", "-m", "silkroad.reset", "loop"]
     volumes:
       - keys:/run/silkroad/keys:ro
+      - db_keys:/run/silkroad/db-keys:ro
       - uploads:/data/uploads
       - seed_uploads:/data/seed-uploads:ro
     depends_on:
@@ -92,13 +105,14 @@ services:
         condition: service_completed_successfully
 
   caddy:
-    image: caddy:2.10-alpine
+    image: caddy:2.10-alpine@sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d
     environment:
       SILKROAD_DOMAIN: ${SILKROAD_DOMAIN:-localhost}
     ports:
       - "${SILKROAD_HTTP_PORT:-80}:80"
       - "${SILKROAD_HTTPS_PORT:-443}:443"
       - "${SILKROAD_HTTPS_PORT:-443}:443/udp"
+    networks: [edge]
     volumes:
       - ./docker/Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
@@ -108,8 +122,16 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
+networks:
+  default:
+  edge:
+    ipam:
+      config:
+        - subnet: ${SILKROAD_EDGE_SUBNET:-172.30.89.0/28}
+
 volumes:
   keys:
+  db_keys:
   pgdata:
   uploads:
   seed_uploads:

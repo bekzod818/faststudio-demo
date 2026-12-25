@@ -12,6 +12,7 @@ Each type is a ``TypeDecorator`` so the adapter can match it by class:
 from __future__ import annotations
 
 import json
+import math
 import re
 from decimal import Decimal
 from typing import Any
@@ -82,6 +83,8 @@ def _attributes_to_python(value: Any) -> dict[str, Any]:
             raise ValueError("keys are 1-40 characters")
         if isinstance(item, bool) or not isinstance(item, str | int | float):
             raise ValueError("values are strings or numbers")
+        if isinstance(item, float) and not math.isfinite(item):
+            raise ValueError("numbers must be finite")
     if len(json.dumps(value, ensure_ascii=False).encode()) > MAX_ATTRIBUTES_BYTES:
         raise ValueError("too large")
     return value

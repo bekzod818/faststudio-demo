@@ -6,7 +6,7 @@ import pytest
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from tests.conftest import Client, create_user
+from tests.conftest import API, Client, create_user
 from tests.factories import Catalog, make_catalog
 
 DOMAIN_MODELS = {
@@ -183,3 +183,24 @@ async def test_money_is_sent_as_plain_whole_som(
     assert items
     assert {i["data"]["unit_price"] for i in items} == {"1950000"}
     assert {i["data"]["line_total"] for i in items} == {"1950000"}
+
+
+@pytest.mark.parametrize("number", ["NaN", "Infinity", "-Infinity"])
+async def test_attributes_refuse_non_finite_numbers(
+    client: Client, root: Catalog, number: str
+) -> None:
+    # Python's JSON parser accepts these literals; PostgreSQL's JSONB does not.
+    response = await client.http.patch(
+        f"{API}/models/products/items/{root.products[0]}",
+        content=f'{{"attributes": {{"weight": {number}}}}}',
+        headers={**client.csrf(), "Content-Type": "application/json"},
+    )
+    assert response.status_code == 422, response.text
+
+
+@pytest.mark.parametrize("number", [float("nan"), float("inf"), float("-inf")])
+def test_attributes_adapter_refuses_non_finite_numbers(number: float) -> None:
+    from silkroad.types import ATTRIBUTES_ADAPTER
+
+    with pytest.raises(ValueError, match="finite"):
+        ATTRIBUTES_ADAPTER.to_python({"weight": number})

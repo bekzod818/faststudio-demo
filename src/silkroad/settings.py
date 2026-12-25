@@ -59,6 +59,8 @@ class Settings:
     write_limit: int
     write_window_seconds: int
     upload_quota_bytes: int
+    #: Exports per client per write window (each builds up to 25,000 rows).
+    export_limit: int = 10
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> Settings:
@@ -79,4 +81,5 @@ class Settings:
             write_limit=_positive_int(env, "SILKROAD_WRITE_LIMIT", 60),
             write_window_seconds=_positive_int(env, "SILKROAD_WRITE_WINDOW_SECONDS", 600),
             upload_quota_bytes=_positive_int(env, "SILKROAD_UPLOAD_QUOTA_BYTES", 200 * 1024 * 1024),
+            export_limit=_positive_int(env, "SILKROAD_EXPORT_LIMIT", 10),
         )

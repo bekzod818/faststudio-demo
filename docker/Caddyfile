@@ -1,3 +1,14 @@
+{
+	servers {
+		timeouts {
+			# A client that trickles a request body is cut off (uploads are 1 MB).
+			read_body 30s
+			read_header 10s
+			idle 2m
+		}
+	}
+}
+
 # SILKROAD_DOMAIN: your domain for automatic HTTPS (Let's Encrypt), or
 # "localhost" for a local run with Caddy's own certificate authority.
 {$SILKROAD_DOMAIN:localhost} {

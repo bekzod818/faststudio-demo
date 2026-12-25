@@ -50,8 +50,8 @@ Where each FastStudio 1.0 feature appears in the demo.
 |---|---|
 | Declarative `ModelAdmin`: `list_display`, `search_fields`, `ordering` | Every model, for example **Products**: search by name or SKU, sort by any column |
 | `list_filter` on enum, boolean and adapter choices | Products → status; Sellers → verified; Promotions → active; Reviews → rating (★ to ★★★★★) |
-| `readonly_fields` | Products → status (changed only by actions), units sold, published; Orders → number, total |
-| `exclude` | Sellers → the owning account is never shown or writable |
+| `readonly_fields` | Products → status (changed only by actions), units sold, published; Sellers → verified; Orders → number, total |
+| `exclude` | Sellers → the owning account; Audit log → visitor IP and typed username |
 | `can_create` / `can_edit` / `can_delete` | Users, Groups and Permissions are view-only |
 | `column_labels`, `help_texts`, `name`, `name_plural`, `icon` | Every model, in three languages |
 | Widgets: `textarea`, `email`, `tel`, `color`, `code` | Products → description, main color, attributes; Customers → e-mail, phone |
@@ -68,7 +68,7 @@ Where each FastStudio 1.0 feature appears in the demo.
 | Feature | Where |
 |---|---|
 | `contrib.auth` users, groups and permissions | Groups Admin, Seller, Operator and Viewer; three demo users, none of them a superuser |
-| `extra_permissions` | `products.publish`, `products.discount`, `orders.ship`, `sellers.see_all` |
+| `extra_permissions` | `products.publish`, `products.discount`, `orders.ship`, `sellers.verify`, `sellers.see_all` |
 | Permission hooks (`has_*_permission`) | The account models refuse every write |
 | Row-level visibility (`visible_rows`) | `seller` sees only its own shops in lists, choices, records, dashboard and exports (`scope.py`) |
 | Custom `AuthBackend` | `DemoAuthBackend` turns off password changes and account management |
@@ -77,11 +77,11 @@ Where each FastStudio 1.0 feature appears in the demo.
 
 | Feature | Where |
 |---|---|
-| Row and bulk actions, with refusals (`ActionRefused`) | Products → Publish (needs stock), Unpublish, Discount 10 % / 20 % (keeps a minimum price); Orders → Mark as shipped (paid orders only) |
+| Row and bulk actions, with refusals (`ActionRefused`) | Products → Publish (needs stock), Unpublish, Discount 10 % / 20 % (keeps a minimum price); Orders → Mark as shipped (paid orders only); Sellers → Verify, Remove verification |
 | `delete_selected` (opt-in) | Tags, Promotions, Reviews |
 | Dashboard: `Metric`, `Chart` (line, bar), `RecentRecords` | Home page: 4 metrics, revenue per month, orders by status, new customers per month, top products, latest orders |
 | CSV and Excel export (`faststudio[excel]`), `max_export_rows` | Products, Orders, Customers, Reviews |
-| Audit log (`contrib.audit`) with `audit_redact` | **Audit log**; customer phone and e-mail are masked |
+| Audit log (`contrib.audit`) with `audit_redact` | **Audit log**; customer phone and e-mail are masked, visitor addresses are hidden |
 
 ### Files, languages, branding, sessions
 

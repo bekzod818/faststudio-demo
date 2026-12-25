@@ -32,12 +32,12 @@ What runs:
 
 | Service | Role |
 |---|---|
-| `keys` | Generates `FASTSTUDIO_SECRET_KEY` and the database passwords once, into the `keys` volume, then exits |
+| `keys` | Generates `FASTSTUDIO_SECRET_KEY` and the database passwords once, into the `keys` (app) and `db_keys` (PostgreSQL, init, reset) volumes, then exits |
 | `postgres` | PostgreSQL 17. Its first start creates the roles `silkroad_reset` and `silkroad_app` (`docker/postgres/10-roles.sh`) |
 | `init` | Builds the template and the live database if they are missing or outdated ([reset.md](reset.md)), then exits |
 | `app` | FastAPI and FastStudio under uvicorn: one worker, non-root, read-only root filesystem, all capabilities dropped |
 | `reset` | Resets the data every 30 minutes |
-| `caddy` | HTTPS (Let's Encrypt), HSTS, a 2 MB body limit, and proxying to `app:8000` |
+| `caddy` | HTTPS (Let's Encrypt), HSTS, a 2 MB body limit and body timeouts, and proxying to `app:8000` over the `edge` network |
 
 ## 3. Operate
 
@@ -52,9 +52,9 @@ version brings a migration or a new seed, `init` rebuilds the template on its
 own.
 
 **Backups.** None are needed. The data is generated, and the only state worth
-keeping is the `keys` volume. Remove volumes only together: `docker compose
-down -v` removes all of them. If you remove `keys` alone, the generated
-passwords no longer match the roles stored in `pgdata`.
+keeping is the two key volumes. Remove volumes only together: `docker compose
+down -v` removes all of them. If you remove `keys` or `db_keys` alone, the
+generated passwords no longer match the roles stored in `pgdata`.
 
 **Secrets.** Nothing secret is in the repository or in `.env`. To rotate all
 secrets, run `docker compose down -v` and then `docker compose up -d --wait`.
@@ -71,10 +71,35 @@ Put these in `.env` next to `compose.yaml`. All of them are optional except
 | `SILKROAD_HTTP_PORT` / `SILKROAD_HTTPS_PORT` | `80` / `443` | Host ports, for example `8080`/`8443` for a local run |
 | `SILKROAD_RESET_INTERVAL_MINUTES` | `30` | Reset period |
 | `SILKROAD_WRITE_LIMIT` / `SILKROAD_WRITE_WINDOW_SECONDS` | `60` / `600` | Writes per client IP per window |
+| `SILKROAD_EXPORT_LIMIT` | `10` | Exports per client IP per window |
+| `SILKROAD_EDGE_SUBNET` | `172.30.89.0/28` | Private subnet between Caddy and the app; change it only if it collides with one of yours |
 | `SILKROAD_UPLOAD_QUOTA_BYTES` | `209715200` | Total size of uploaded files (200 MiB) |
 
 The app and the reset job read the same interval, so the landing page's banner
 and next-reset time always match the reset loop.
+
+## Client addresses
+
+The rate limits work only if Caddy sees each visitor's real address. Check it
+after the first deployment: sign in from your own machine with a wrong
+password, then run
+
+```bash
+docker compose exec postgres psql -U postgres -d silkroad -Atc \
+  "SELECT client FROM faststudio_audit_event ORDER BY id DESC LIMIT 1"
+```
+
+It must print your public address. If it prints a `172.x` or `fd..` address
+(Docker's bridge gateway), Docker's userland proxy is in the way, usually for
+IPv6. Set this in `/etc/docker/daemon.json`, then restart Docker and the
+stack:
+
+```json
+{ "userland-proxy": false, "ip6tables": true }
+```
+
+(With Docker 27 and newer, `ip6tables` is already on.) The audit log's admin
+page does not show addresses, so use `psql` as above.
 
 ## Running locally
 

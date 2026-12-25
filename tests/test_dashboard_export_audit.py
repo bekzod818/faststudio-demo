@@ -73,3 +73,21 @@ async def test_customer_phone_and_email_are_redacted_in_audit(
 async def test_exports_are_capped(client: Client, demo: dict[str, int]) -> None:
     await _login(client, "viewer")
     assert (await client.get("/meta")).json()["max_export_rows"] == 25_000
+
+
+async def test_audit_log_hides_visitor_addresses_and_typed_usernames(
+    client: Client, demo: dict[str, int]
+) -> None:
+    # A failed sign-in records the client address and what was typed as the
+    # username (maybe a real e-mail); every visitor can sign in as admin.
+    assert (await client.login("someone@real-mail.example", "wrong")).status_code == 401
+    await _login(client, "admin")
+    events = (await client.get("/models/faststudio_audit_event/items")).json()["items"]
+    assert events
+    for event in events:
+        assert "client" not in event["data"]
+        assert "submitted_username" not in event["data"]
+        record = (await client.get(f"/models/faststudio_audit_event/items/{event['pk']}")).json()
+        assert "client" not in record["data"]
+        assert "submitted_username" not in record["data"]
+        assert "real-mail" not in str(record)

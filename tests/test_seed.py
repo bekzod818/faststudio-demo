@@ -21,7 +21,7 @@ from silkroad.access import DOMAIN
 from silkroad.app import create_app
 from silkroad.db import Base, auth, make_engine, make_session_maker
 from silkroad.models import Customer, Order, OrderItem, Seller
-from silkroad.seed import DEMO_SELLER_SHOPS, SMALL, seed, sync_permissions
+from silkroad.seed import DEMO_SELLER_SHOPS, SEED_VERSION, SMALL, seed, sync_permissions
 from silkroad.settings import Settings
 from tests.conftest import TEST_DATABASE_URL
 
@@ -139,3 +139,22 @@ async def test_seed_refuses_existing_data(
 ) -> None:
     with pytest.raises(RuntimeError, match="empty"):
         await seed(make_session_maker(seeded[0]), tmp_path, scale=SMALL)
+
+
+#: Update together with SEED_VERSION. A different permission set changes the
+#: template's rows and groups, so deployed templates must be rebuilt.
+PERMISSIONS_FINGERPRINT = "097f9cebdd376663"
+
+
+async def test_seed_version_follows_the_permissions(
+    seeded: tuple[AsyncEngine, AsyncEngine, Path, Path],
+) -> None:
+    async with seeded[0].connect() as conn:
+        codenames = sorted(
+            (await conn.scalars(text("SELECT codename FROM faststudio_permission"))).all()
+        )
+    fingerprint = hashlib.sha256(f"{SEED_VERSION}:{','.join(codenames)}".encode()).hexdigest()[:16]
+    assert fingerprint == PERMISSIONS_FINGERPRINT, (
+        "The permissions changed: bump SEED_VERSION in silkroad/seed/__init__.py, "
+        f"then set PERMISSIONS_FINGERPRINT = {fingerprint!r}"
+    )

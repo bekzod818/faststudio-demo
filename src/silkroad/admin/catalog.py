@@ -7,7 +7,7 @@ from sqlalchemy import ColumnElement
 from starlette.requests import Request
 
 from silkroad import scope
-from silkroad.actions import discount_10, discount_20, publish, unpublish
+from silkroad.actions import discount_10, discount_20, publish, unpublish, unverify, verify
 from silkroad.i18n import labels, t
 from silkroad.models import (
     Category,
@@ -54,7 +54,8 @@ class SellerAdmin(ModelAdmin, model=Seller):
     #: The owning account is set by the marketplace (seed) and never shown, so
     #: visitors cannot take shops away from the shared seller account.
     exclude = ("owner_id",)
-    readonly_fields = ("created_at",)
+    #: Verification is the marketplace's call: only the Verify actions change it.
+    readonly_fields = ("verified", "created_at")
     column_labels = labels(
         "name", "slug", "region_id", "verified", "logo", "description", "created_at"
     )
@@ -69,7 +70,11 @@ class SellerAdmin(ModelAdmin, model=Seller):
     uploads = {"logo": IMAGE}
     related = ("products",)
     #: Holders see every shop; everyone else sees only the shops they own.
-    extra_permissions = {"see_all": "See every seller's shops, products, orders and reviews"}
+    extra_permissions = {
+        "see_all": "See every seller's shops, products, orders and reviews",
+        "verify": "Mark shops as verified",
+    }
+    actions = (verify, unverify)
 
     @classmethod
     async def visible_rows(cls, request: Request) -> ColumnElement[bool] | None:

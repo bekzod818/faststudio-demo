@@ -3,7 +3,7 @@
 # silkroad_reset: builds and swaps the databases (CREATEDB, may end sessions).
 # silkroad_app:   what the web app connects as (table rights only, no CREATEDB).
 set -eu
-KEYS=/run/silkroad/keys
+KEYS=/run/silkroad/db-keys
 APP_PASSWORD=$(cat "$KEYS/app_password")
 RESET_PASSWORD=$(cat "$KEYS/reset_password")
 psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname postgres \

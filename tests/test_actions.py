@@ -152,3 +152,20 @@ async def test_status_changes_only_through_actions(
     path = f"/models/products/items/{catalog.products[0]}"
     assert (await client.send("PATCH", path, {"status": "PUBLISHED"})).status_code == 422
     assert (await _run(client, "products", "publish", catalog.products[:1]))[0] == 409
+
+
+async def test_only_the_marketplace_verifies_shops(
+    client: Client, demo: dict[str, int], db: async_sessionmaker[AsyncSession]
+) -> None:
+    catalog = await make_catalog(db, owners=(demo["seller"], None))
+    own = catalog.sellers[0]
+    await _login(client, "seller")
+    path = f"/models/sellers/items/{own}"
+    assert (await client.send("PATCH", path, {"verified": True})).status_code == 422
+    assert (await _run(client, "sellers", "verify", [own]))[0] == 403
+    await client.send("POST", "/auth/logout")
+    await _login(client, "admin")
+    assert (await _run(client, "sellers", "verify", [own]))[0] == 200
+    assert (await client.get(path)).json()["data"]["verified"] is True
+    assert (await _run(client, "sellers", "unverify", [own]))[0] == 200
+    assert (await client.get(path)).json()["data"]["verified"] is False
