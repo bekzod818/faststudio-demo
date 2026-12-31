@@ -8,7 +8,7 @@ from starlette.requests import Request
 
 from silkroad import scope
 from silkroad.actions import mark_shipped
-from silkroad.i18n import labels, t
+from silkroad.i18n import ORDER_STATUS_LABELS, labels, t
 from silkroad.models import Address, Customer, Order, OrderItem, Review
 
 
@@ -18,6 +18,7 @@ class CustomerAdmin(ModelAdmin, model=Customer):
     icon = "user"
     list_display = ("id", "name", "email", "phone", "city_id", "created_at")
     search_fields = ("name", "email", "phone")
+    list_filter = ("city_id", "created_at")
     ordering = ("-created_at",)
     readonly_fields = ("created_at",)
     column_labels = labels("name", "email", "phone", "city_id", "created_at")
@@ -59,9 +60,10 @@ class OrderAdmin(ModelAdmin, model=Order):
     icon = "shopping-cart"
     list_display = ("id", "number", "customer_id", "status", "total", "created_at")
     search_fields = ("number",)
-    list_filter = ("status",)
+    list_filter = ("status", "customer_id", "total", "created_at")
     ordering = ("-created_at",)
     readonly_fields = ("number", "total", "created_at")
+    choice_labels = {"status": ORDER_STATUS_LABELS}
     column_labels = labels(
         "number",
         "customer_id",
@@ -115,7 +117,7 @@ class ReviewAdmin(ModelAdmin, model=Review):
     icon = "message-square"
     list_display = ("id", "title", "product_id", "rating", "created_at")
     search_fields = ("title",)
-    list_filter = ("rating",)
+    list_filter = ("rating", "product_id", "created_at")
     ordering = ("-created_at",)
     readonly_fields = ("created_at",)
     column_labels = labels("title", "product_id", "customer_id", "rating", "text", "created_at")

@@ -8,7 +8,7 @@ from starlette.requests import Request
 
 from silkroad import scope
 from silkroad.actions import discount_10, discount_20, publish, unpublish, unverify, verify
-from silkroad.i18n import labels, t
+from silkroad.i18n import PRODUCT_STATUS_LABELS, labels, t
 from silkroad.models import (
     Category,
     City,
@@ -49,7 +49,7 @@ class SellerAdmin(ModelAdmin, model=Seller):
     icon = "users"
     list_display = ("id", "name", "region_id", "verified", "created_at")
     search_fields = ("name", "slug")
-    list_filter = ("verified",)
+    list_filter = ("verified", "region_id")
     ordering = ("name",)
     #: The owning account is set by the marketplace (seed) and never shown, so
     #: visitors cannot take shops away from the shared seller account.
@@ -110,11 +110,12 @@ class ProductAdmin(ModelAdmin, model=Product):
     icon = "package"
     list_display = ("id", "name", "sku", "seller_id", "status", "price", "stock", "units_sold")
     search_fields = ("name", "sku")
-    list_filter = ("status",)
+    list_filter = ("status", "seller_id", "category_id", "stock", "created_at")
     ordering = ("-created_at",)
     #: Status changes only through the Publish and Unpublish actions and their rules.
     readonly_fields = ("status", "units_sold", "published_at", "created_at")
     many_to_many = ("tags",)
+    choice_labels = {"status": PRODUCT_STATUS_LABELS}
     column_labels = labels(
         "name",
         "sku",
@@ -195,7 +196,7 @@ class PromotionAdmin(ModelAdmin, model=Promotion):
     icon = "credit-card"
     list_display = ("id", "code", "name", "discount_percent", "valid_from", "valid_to", "active")
     search_fields = ("code", "name")
-    list_filter = ("active",)
+    list_filter = ("active", "valid_from")
     ordering = ("-valid_from",)
     many_to_many = ("products",)
     column_labels = labels(
