@@ -92,8 +92,9 @@ async def test_app_role_reads_writes_but_cannot_create_databases(built: ResetSet
         async with engine.connect() as conn:
             await conn.execute(text("CREATE TABLE intruder (id int)"))
     await engine.dispose()
+    server = make_url(TEST_DATABASE_URL)
     conn = await asyncpg.connect(
-        user=APP_ROLE, password=APP_PASSWORD, host="127.0.0.1", port=55432, database=LIVE
+        user=APP_ROLE, password=APP_PASSWORD, host=server.host, port=server.port, database=LIVE
     )
     try:
         with pytest.raises(asyncpg.InsufficientPrivilegeError):
