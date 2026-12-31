@@ -8,24 +8,23 @@ from datetime import timedelta
 from pathlib import Path
 
 from fastapi import FastAPI
-from fastapi.staticfiles import StaticFiles
-from faststudio import Admin
+from fastapi.responses import RedirectResponse
+from faststudio import Admin, InMemoryRateLimiter
 from faststudio.contrib.audit import DatabaseAuditSink, audit_admin
+from faststudio.contrib.auth import DatabaseAuthBackend
 from faststudio.contrib.sessions import DatabaseSessionStore
+from faststudio.storage import LocalStorage
 from faststudio.theme import Theme
 
+from silkroad.access import DEMO_ACCOUNTS
 from silkroad.admin.accounts import ACCOUNT_ADMINS
 from silkroad.admin.catalog import CATALOG_ADMINS
 from silkroad.admin.sales import SALES_ADMINS
-from silkroad.auth import DemoAuthBackend
 from silkroad.dashboard import DASHBOARD
 from silkroad.db import audit, auth, make_engine, make_session_maker, sessions
 from silkroad.headers import HostSecurityHeaders
-from silkroad.landing import HERE as LANDING
-from silkroad.landing import make_router
-from silkroad.ratelimit import WriteRateLimit
+from silkroad.notice import login_notice
 from silkroad.settings import Settings
-from silkroad.storage import QuotaStorage
 from silkroad.types import FIELD_ADAPTERS
 
 TITLE = {
@@ -85,23 +84,27 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def healthz() -> dict[str, str]:
         return {"status": "ok"}
 
-    app.include_router(make_router(settings.reset_interval_minutes))
-    app.mount("/assets", StaticFiles(directory=LANDING / "static"), name="assets")
-    app.mount("/brand", StaticFiles(directory=BRANDING), name="brand")
+    @app.get("/", include_in_schema=False)
+    async def home() -> RedirectResponse:
+        # The sign-in page shows the demo accounts (login_notice).
+        return RedirectResponse("/admin/", status_code=302)
+
     app.add_middleware(HostSecurityHeaders)
-    app.add_middleware(
-        WriteRateLimit,
-        limit=settings.write_limit,
-        window_seconds=settings.write_window_seconds,
-        export_limit=settings.export_limit,
-    )
     settings.uploads_dir.mkdir(parents=True, exist_ok=True)
 
     admin = Admin(
         app,
         session_maker=session_maker,
-        auth_backend=DemoAuthBackend(auth),
+        # The shared demo accounts are protected (ADR-0031 §2): nobody can change
+        # their row, groups, password or sessions. The users, groups and
+        # permissions admins are registered read-only by silkroad.admin.accounts.
+        auth_backend=DatabaseAuthBackend(
+            auth,
+            register_admins=False,
+            protected_usernames=tuple(a.username for a in DEMO_ACCOUNTS),
+        ),
         title=TITLE,
+        login_notice=login_notice(settings.reset_interval_minutes),
         secure_cookies=settings.secure_cookies,
         session_store=DatabaseSessionStore(sessions, session_maker),
         session_idle_timeout=IDLE_TIMEOUT,
@@ -114,7 +117,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         sync_permissions_on_startup=True,
         dashboard=DASHBOARD,
         max_export_rows=MAX_EXPORT_ROWS,
-        storage=QuotaStorage(settings.uploads_dir, settings.upload_quota_bytes),
+        # Per client address (IPv6 per /64), behind Caddy's X-Forwarded-For.
+        # In memory: the app runs one uvicorn worker (docs/safety.md).
+        write_rate_limiter=InMemoryRateLimiter(
+            max_attempts=settings.write_limit, window_seconds=settings.write_window_seconds
+        ),
+        export_rate_limiter=InMemoryRateLimiter(
+            max_attempts=settings.export_limit, window_seconds=settings.write_window_seconds
+        ),
+        storage=LocalStorage(settings.uploads_dir, quota_bytes=settings.upload_quota_bytes),
         theme=THEME,
     )
     for model_admin in (*CATALOG_ADMINS, *SALES_ADMINS, *ACCOUNT_ADMINS):

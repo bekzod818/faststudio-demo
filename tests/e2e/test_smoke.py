@@ -1,4 +1,4 @@
-"""One smoke path per demo account, plus the landing page."""
+"""One smoke path per demo account, plus the sign-in notice."""
 
 from __future__ import annotations
 
@@ -13,12 +13,13 @@ pytestmark = pytest.mark.e2e
 ALL_PRODUCTS = 2000
 
 
-def test_landing_lists_the_accounts(page: Page) -> None:
+def test_sign_in_page_shows_the_demo_accounts(page: Page) -> None:
     page.goto(f"{BASE_URL}/")
+    expect(page).to_have_url(f"{BASE_URL}/admin/")
+    notice = page.get_by_text("Sign in with a demo account", exact=False)
     for username in ("admin", "seller", "viewer"):
-        expect(page.get_by_role("cell", name=f"silkroad-{username}")).to_be_visible()
-    expect(page.get_by_role("status")).to_contain_text("resets every")
-    page.get_by_role("link", name=re.compile("Open the admin")).click()
+        expect(notice).to_contain_text(f"{username} / silkroad-{username}")
+    expect(notice).to_contain_text("resets every 30 minutes")
     expect(page.get_by_role("button", name="Sign in")).to_be_visible()
 
 
@@ -31,6 +32,7 @@ def test_admin_edits_catalog_but_not_accounts(page: Page) -> None:
     open_model(page, "Users")
     expect(page.get_by_role("main").get_by_role("link", name=re.compile("^Add "))).to_have_count(0)
     assert record_count(page) == 3
+    expect(page.get_by_text("Protected account")).to_have_count(3)
     page.get_by_role("row", name=re.compile(" viewer ")).get_by_role("link").first.click()
     expect(page.get_by_text("Editing users is disabled.")).to_be_visible()
 

@@ -1,111 +1,97 @@
-"""Write rate limit (host middleware) and FastStudio's per-IP sign-in limit."""
+"""Write and export limits (FastStudio 1.1) and FastStudio's per-IP sign-in limit."""
 
 from __future__ import annotations
 
-import httpx
+from dataclasses import replace
+
 import pytest
 from fastapi import FastAPI
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from silkroad.ratelimit import WriteRateLimit, client_key
 from silkroad.settings import Settings
-from tests.conftest import Client
+from tests.conftest import Client, client_at, demo_password, running, with_demo_accounts
+
+#: A product that does not exist: the write is refused (404) but still counts.
+MISSING = "/models/products/items/999999"
 
 
-class Clock:
-    def __init__(self) -> None:
-        self.now = 1000.0
-
-    def __call__(self) -> float:
-        return self.now
+async def _sign_in(client: Client, username: str) -> None:
+    assert (await client.login(username, demo_password(username))).status_code == 200
 
 
-async def _ok(scope: object, receive: object, send: object) -> None:  # pragma: no cover
-    raise AssertionError
+async def _write(client: Client) -> int:
+    return (await client.send("PATCH", MISSING, {"stock": 1})).status_code
 
 
-def _limiter(limit: int = 3, window: int = 60, **kw: object) -> tuple[WriteRateLimit, Clock]:
-    clock = Clock()
-    return WriteRateLimit(_ok, limit=limit, window_seconds=window, clock=clock, **kw), clock  # type: ignore[arg-type]
+async def test_writes_get_429_per_client(
+    settings: Settings, db: async_sessionmaker[AsyncSession]
+) -> None:
+    async with running(replace(settings, write_limit=2)) as app:
+        await with_demo_accounts(app, db)
+        first, second = client_at(app, "203.0.113.1"), client_at(app, "203.0.113.2")
+        async with first.http, second.http:
+            await _sign_in(first, "admin")
+            await _sign_in(second, "admin")
+            assert [await _write(first) for _ in range(2)] == [404, 404]
+            response = await first.send("PATCH", MISSING, {"stock": 1})
+            assert response.status_code == 429
+            assert response.json()["error"]["code"] == "rate_limited"
+            assert int(response.headers["retry-after"]) > 0
+            assert await _write(second) == 404  # another address has its own budget
+            assert (await first.get("/models/products/items")).status_code == 200  # reads pass
+            assert (await first.send("POST", "/auth/logout")).status_code != 429
 
 
-def test_sliding_window() -> None:
-    limiter, clock = _limiter()
-    assert [limiter._retry_after("a") for _ in range(3)] == [None, None, None]
-    assert limiter._retry_after("a") == 60
-    assert limiter._retry_after("b") is None  # other clients are not affected
-    clock.now += 61
-    assert limiter._retry_after("a") is None
+async def test_ipv6_clients_share_a_budget_per_64(
+    settings: Settings, db: async_sessionmaker[AsyncSession]
+) -> None:
+    async with running(replace(settings, write_limit=1)) as app:
+        await with_demo_accounts(app, db)
+        first = client_at(app, "2001:db8:1:2::1")
+        same = client_at(app, "2001:db8:1:2:ffff::9")
+        other = client_at(app, "2001:db8:1:3::1")
+        async with first.http, same.http, other.http:
+            for client in (first, same, other):
+                await _sign_in(client, "admin")
+            assert await _write(first) == 404
+            assert await _write(same) == 429
+            assert await _write(other) == 404
 
 
-def test_memory_is_bounded() -> None:
-    limiter, _ = _limiter(max_clients=2)
-    for client in ("a", "b", "c"):
-        limiter._retry_after(client)
-    assert list(limiter._hits) == ["b", "c"]
+async def test_requests_without_a_session_do_not_count(
+    settings: Settings, db: async_sessionmaker[AsyncSession]
+) -> None:
+    async with running(replace(settings, write_limit=1)) as app:
+        await with_demo_accounts(app, db)
+        anonymous = client_at(app, "203.0.113.7")
+        async with anonymous.http:
+            await anonymous.get("/auth/me")
+            for _ in range(3):
+                assert (await anonymous.send("PATCH", MISSING, {"stock": 1})).status_code == 401
+            assert (await anonymous.login("admin", demo_password("admin"))).status_code == 200
+            assert await _write(anonymous) == 404
 
 
-def _client(app: FastAPI, ip: str) -> httpx.AsyncClient:
-    transport = httpx.ASGITransport(app=app, client=(ip, 50000))
-    return httpx.AsyncClient(transport=transport, base_url="https://testserver")
-
-
-async def test_admin_writes_get_429_per_ip(settings: Settings, db: object) -> None:
-    from dataclasses import replace
-
-    from silkroad.app import create_app
-
-    app = create_app(replace(settings, write_limit=2))
-    async with (
-        app.router.lifespan_context(app),
-        _client(app, "203.0.113.1") as first,
-        _client(app, "203.0.113.2") as second,
-    ):
-        statuses = [(await first.post("/admin/api/v1/auth/logout")).status_code for _ in range(3)]
-        assert 429 not in statuses[:2]
-        assert statuses[2] == 429
-        response = await first.post("/admin/api/v1/auth/logout")
-        assert response.json()["error"]["code"] == "rate_limited"
-        assert int(response.headers["retry-after"]) > 0
-        assert (await second.post("/admin/api/v1/auth/logout")).status_code != 429
-        assert (await first.get("/admin/api/v1/auth/me")).status_code != 429  # reads pass
-        assert (await first.post("/healthz")).status_code != 429  # outside the admin
+async def test_exports_have_their_own_budget(
+    settings: Settings, db: async_sessionmaker[AsyncSession]
+) -> None:
+    async with running(replace(settings, export_limit=2)) as app:
+        await with_demo_accounts(app, db)
+        viewer = client_at(app, "203.0.113.9")
+        async with viewer.http:
+            await _sign_in(viewer, "viewer")
+            path = "/models/orders/export"
+            statuses = [
+                (await viewer.get(path, params={"format": "csv"})).status_code for _ in range(3)
+            ]
+            assert statuses == [200, 200, 429]
+            assert (await viewer.get("/models/orders/items")).status_code == 200
 
 
 @pytest.mark.usefixtures("demo")
 async def test_login_limit_is_per_ip(app: FastAPI) -> None:
-    async with _client(app, "198.51.100.7") as attacker, _client(app, "198.51.100.8") as visitor:
-        a, v = Client(attacker), Client(visitor)
-        statuses = [(await a.login("admin", "wrong-password")).status_code for _ in range(8)]
+    attacker, visitor = client_at(app, "198.51.100.7"), client_at(app, "198.51.100.8")
+    async with attacker.http, visitor.http:
+        statuses = [(await attacker.login("admin", "wrong-password")).status_code for _ in range(8)]
         assert 429 in statuses
-        assert (await v.login("admin", "silkroad-admin")).status_code == 200
-
-
-@pytest.mark.parametrize(
-    ("first", "second", "same"),
-    [
-        ("2001:db8:1:2::1", "2001:db8:1:2:ffff::9", True),  # one /64, one budget
-        ("2001:db8:1:2::1", "2001:db8:1:3::1", False),
-        ("::ffff:203.0.113.5", "203.0.113.5", True),
-        ("203.0.113.5", "203.0.113.6", False),
-        ("not-an-ip", "not-an-ip", True),
-    ],
-)
-def test_client_key(first: str, second: str, same: bool) -> None:
-    assert (client_key(first) == client_key(second)) is same
-
-
-async def test_exports_have_their_own_budget(settings: Settings, db: object) -> None:
-    from dataclasses import replace
-
-    from silkroad.app import create_app
-
-    app = create_app(replace(settings, export_limit=2))
-    async with app.router.lifespan_context(app), _client(app, "203.0.113.9") as visitor:
-        path = "/admin/api/v1/models/orders/export"
-        statuses = [
-            (await visitor.get(path, params={"format": "xlsx"})).status_code for _ in range(3)
-        ]
-        assert 429 not in statuses[:2]
-        assert statuses[2] == 429
-        assert (await visitor.get("/admin/api/v1/models/orders/items")).status_code != 429
-        assert (await visitor.post("/admin/api/v1/auth/logout")).status_code != 429
+        assert (await visitor.login("admin", "silkroad-admin")).status_code == 200

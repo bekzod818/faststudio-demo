@@ -1,19 +1,17 @@
-"""Uploads: images only, 1 MB each, a global quota; served back to viewers."""
+"""Uploads: images only, 1 MB each, a total quota (FastStudio 1.1); served back to viewers."""
 
 from __future__ import annotations
 
-import asyncio
 import io
-from collections.abc import AsyncIterator
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
-from faststudio.storage import StorageUnavailable
 from PIL import Image
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from silkroad.storage import QuotaStorage, directory_size
-from tests.conftest import Client, demo_password
+from silkroad.settings import Settings
+from tests.conftest import Client, client_at, demo_password, running, with_demo_accounts
 from tests.factories import make_catalog
 
 
@@ -77,55 +75,27 @@ async def test_viewer_cannot_upload(client: Client, demo: dict[str, int]) -> Non
     assert await _upload(client, "products/fields/image", png(), "x.png") == 403
 
 
-async def _chunks(*parts: bytes) -> AsyncIterator[bytes]:
-    for part in parts:
-        yield part
-
-
-async def test_quota_refuses_when_full(tmp_path: Path) -> None:
-    storage = QuotaStorage(tmp_path, quota_bytes=100, max_file_bytes=60)
-    await storage.save("a" * 32 + "/one.png", _chunks(b"x" * 60))
-    with pytest.raises(StorageUnavailable):
-        await storage.save("b" * 32 + "/two.png", _chunks(b"y" * 30, b"y" * 30))
-    assert directory_size(tmp_path) == 60  # nothing kept from the refused file
-    await storage.save("c" * 32 + "/three.png", _chunks(b"z" * 40))
-    assert directory_size(tmp_path) == 100
-    with pytest.raises(StorageUnavailable):
-        await storage.save("d" * 32 + "/four.png", _chunks(b"w"))
-
-
-async def test_quota_answers_503_over_http(
-    client: Client, demo: dict[str, int], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+async def test_quota_refuses_with_507_and_keeps_nothing(
+    settings: Settings, db: async_sessionmaker[AsyncSession], tmp_path: Path
 ) -> None:
-    from silkroad import storage as module
+    image = png()
+    quota = len(image) + len(image) // 2  # room for one image, not two
+    async with running(replace(settings, uploads_dir=tmp_path, upload_quota_bytes=quota)) as app:
+        await with_demo_accounts(app, db)
+        seller = client_at(app, "203.0.113.20")
+        async with seller.http:
+            await _login(seller, "seller")
+            assert await _upload(seller, "products/fields/image", image, "one.png") == 201
+            response = await seller.http.post(
+                "/admin/api/v1/models/products/fields/image/upload",
+                content=image,
+                headers={**seller.csrf(), "X-FastStudio-Filename": "two.png"},
+            )
+            assert response.status_code == 507
+            assert response.json()["error"]["code"] == "storage_full"
+    assert _stored_sizes(tmp_path) == [len(image)]
 
-    monkeypatch.setattr(module, "directory_size", lambda _root: 10**12)
-    await _login(client, "seller")
-    assert await _upload(client, "products/fields/image", png(), "x.png") == 503
 
-
-def test_quota_must_be_positive(tmp_path: Path) -> None:
-    with pytest.raises(ValueError, match="quota"):
-        QuotaStorage(tmp_path, quota_bytes=0)
-    with pytest.raises(ValueError, match="quota"):
-        QuotaStorage(tmp_path, quota_bytes=10, max_file_bytes=11)
-
-
-async def test_a_slow_upload_does_not_block_others(tmp_path: Path) -> None:
-    storage = QuotaStorage(tmp_path, quota_bytes=100, max_file_bytes=40)
-    release = asyncio.Event()
-
-    async def slow() -> AsyncIterator[bytes]:
-        yield b"s"
-        await release.wait()  # a client sending one byte now and then
-        yield b"s"
-
-    stalled = asyncio.create_task(storage.save("a" * 32 + "/slow.png", slow()))
-    await asyncio.sleep(0)
-    await asyncio.wait_for(storage.save("b" * 32 + "/fast.png", _chunks(b"f" * 40)), 1)
-    # The slow upload reserved 40 (its 1 written byte counts twice), 40 written: 19 left.
-    with pytest.raises(StorageUnavailable):
-        await storage.save("c" * 32 + "/third.png", _chunks(b"t" * 20))
-    release.set()
-    await stalled
-    await storage.save("d" * 32 + "/fourth.png", _chunks(b"t" * 10))  # reservation released
+def _stored_sizes(root: Path) -> list[int]:
+    """Sizes of the stored files (not FastStudio's quota files at the root)."""
+    return [p.stat().st_size for p in root.rglob("*") if p.is_file() and p.parent != root]

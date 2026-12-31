@@ -39,8 +39,9 @@ def main() -> None:
                 locale="en-US",
             ).new_page()
             if scheme == "light":
-                page.goto(f"{BASE}/")
-                shot(page, "landing")
+                page.goto(f"{BASE}/")  # redirects to the sign-in page and its notice
+                expect(page.get_by_role("button", name="Sign in")).to_be_visible()
+                shot(page, "sign-in")
             sign_in(page, "admin")
             shot(page, f"dashboard-{scheme}")
             if scheme == "dark":
