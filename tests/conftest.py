@@ -8,6 +8,7 @@ from __future__ import annotations
 import os
 import secrets
 from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 
 import httpx
@@ -129,3 +130,27 @@ def demo_password(username: str) -> str:
     from silkroad.access import DEMO_ACCOUNTS
 
     return next(a.password for a in DEMO_ACCOUNTS if a.username == username)
+
+
+@asynccontextmanager
+async def running(settings: Settings) -> AsyncIterator[FastAPI]:
+    """An app built from other settings than the ``app`` fixture's."""
+    app = create_app(settings)
+    async with app.router.lifespan_context(app):
+        yield app
+
+
+def client_at(app: FastAPI, ip: str) -> Client:
+    """A client whose requests come from ``ip`` (as uvicorn sets it behind Caddy)."""
+    transport = httpx.ASGITransport(app=app, client=(ip, 50000))
+    return Client(httpx.AsyncClient(transport=transport, base_url="https://testserver"))
+
+
+async def with_demo_accounts(app: FastAPI, db: async_sessionmaker[AsyncSession]) -> dict[str, int]:
+    """The ``demo`` fixture's accounts, for an app from ``running``."""
+    from silkroad.access import bootstrap_access
+
+    probe = client_at(app, "192.0.2.1")
+    async with probe.http:
+        await probe.get("/auth/me")
+    return await bootstrap_access(db)

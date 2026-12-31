@@ -109,12 +109,3 @@ async def test_seller_may_edit_products_not_orders(client: Client, demo: dict[st
     assert meta["products"] == {"view": True, "create": True, "edit": True, "delete": False}
     assert meta["orders"] == {"view": True, "create": False, "edit": False, "delete": False}
     assert meta["regions"]["edit"] is False
-
-
-async def test_demo_password_cannot_be_changed(client: Client, demo: dict[str, int]) -> None:
-    for username in ("admin", "seller", "viewer"):
-        await _login(client, username)
-        body = {"current_password": demo_password(username), "new_password": "n" * 24}
-        assert (await client.send("POST", "/auth/password", body)).status_code == 404
-        assert (await client.send("POST", "/auth/sign-out-everywhere")).status_code == 404
-        await client.send("POST", "/auth/logout")

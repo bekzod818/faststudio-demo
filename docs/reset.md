@@ -27,6 +27,19 @@ under a second. Visitors see either the old data or the new data, never a mix.
    - drop `silkroad_old`.
 5. **Files.** `sync_tree` makes the `uploads` volume hold exactly the seed
    files again: it deletes uploads and restores changed or deleted images.
+   It leaves FastStudio's upload quota files (`.faststudio-usage` and
+   `.faststudio-quota.lock` at the root) alone meanwhile, and at the end
+   deletes the count while holding the quota's lock. FastStudio rebuilds a
+   missing count from the files on disk on the next upload, so the quota
+   counts exactly the restored files
+   ([Upload quota](https://github.com/bekzod818/faststudio/blob/v1.1.1/docs/configuration.md#upload-quota)).
+   An upload still running during the reset is not under-counted: the
+   recount runs in the app process, which skips its own unfinished files
+   and adds what it has reserved for them instead (FastStudio 1.1.1,
+   `_Quota._rescan`; the demo runs one app process). If the reset removed
+   such an upload's unfinished file, the upload fails and gives its
+   reservation back. Leftover copies of the count from a crash
+   (`.faststudio-usage.tmp-*`) are deleted under the same lock.
 
 During the swap the app's connection pool may briefly hit a missing database.
 `db.make_engine` retries the three error codes the swap can cause:
@@ -72,8 +85,8 @@ code. Otherwise it rebuilds the template:
 | `SILKROAD_UPLOADS_DIR` | `/data/uploads` | Live uploads |
 | `SILKROAD_SEED_UPLOADS_DIR` | `/data/seed-uploads` | Seed copy of the uploads |
 
-The landing page shows the next reset time, using the same `next_run` function
-as the loop.
+The sign-in notice states the period (`SILKROAD_RESET_INTERVAL_MINUTES`),
+which the app and the reset job both read.
 
 ## Notes
 

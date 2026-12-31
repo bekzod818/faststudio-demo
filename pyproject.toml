@@ -8,7 +8,7 @@ license-files = ["LICENSE"]
 authors = [{ name = "Bekzod" }]
 requires-python = ">=3.12,<3.13"
 dependencies = [
-  "faststudio[excel]==1.0.0",
+  "faststudio[excel]==1.1.1",
   "fastapi>=0.120.1",
   "sqlalchemy[asyncio]>=2.0.30,<3",
   "asyncpg>=0.30",

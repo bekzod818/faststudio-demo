@@ -1,4 +1,4 @@
-"""When the next reset runs (shared by the reset job and the landing page)."""
+"""When the next reset runs (the reset loop)."""
 
 from __future__ import annotations
 

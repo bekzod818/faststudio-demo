@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import enum
 from collections.abc import Mapping
+
+from silkroad.models import OrderStatus, ProductStatus
 
 LOCALES = ("en", "uz", "ru")
 
@@ -69,3 +72,18 @@ FIELD_LABELS: Mapping[str, dict[str, str]] = {
 def labels(*fields: str) -> dict[str, dict[str, str]]:
     """``column_labels`` for the given fields of one model."""
     return {field: FIELD_LABELS[field] for field in fields}
+
+
+#: ``choice_labels`` for the status enums (FastStudio 1.1, ADR-0033).
+PRODUCT_STATUS_LABELS: dict[enum.Enum | str, dict[str, str]] = {
+    ProductStatus.DRAFT: t("Draft", "Qoralama", "Черновик"),
+    ProductStatus.PUBLISHED: t("Published", "Nashr qilingan", "Опубликован"),
+    ProductStatus.ARCHIVED: t("Archived", "Arxivlangan", "В архиве"),
+}
+ORDER_STATUS_LABELS: dict[enum.Enum | str, dict[str, str]] = {
+    OrderStatus.NEW: t("New", "Yangi", "Новый"),
+    OrderStatus.PAID: t("Paid", "To'langan", "Оплачен"),
+    OrderStatus.SHIPPED: t("Shipped", "Jo'natilgan", "Отправлен"),
+    OrderStatus.DELIVERED: t("Delivered", "Yetkazilgan", "Доставлен"),
+    OrderStatus.CANCELLED: t("Cancelled", "Bekor qilingan", "Отменён"),
+}

@@ -74,7 +74,7 @@ class DemoAccount:
     email: str
 
 
-#: Public on purpose: shown on the landing page. These accounts are read-only
+#: Public on purpose: shown on the sign-in page. These accounts are protected
 #: for every visitor and the data resets every 30 minutes (docs/safety.md).
 DEMO_ACCOUNTS = (
     DemoAccount("admin", "silkroad-admin", "Admin", "admin@demo.silkroad.test"),

@@ -11,7 +11,8 @@ HOST_HEADERS = {
     "referrer-policy": "same-origin",
     "cross-origin-resource-policy": "same-origin",
 }
-STATIC_CSP = "default-src 'none'; style-src 'self'; img-src 'self'; frame-ancestors 'none'"
+#: The host serves no pages of its own: only the redirect to the admin and /healthz.
+HOST_CSP = "default-src 'none'; frame-ancestors 'none'"
 
 
 class HostSecurityHeaders:
@@ -34,7 +35,7 @@ class HostSecurityHeaders:
                 headers = MutableHeaders(scope=message)
                 for name, value in HOST_HEADERS.items():
                     headers.setdefault(name, value)
-                headers.setdefault("content-security-policy", STATIC_CSP)
+                headers.setdefault("content-security-policy", HOST_CSP)
             await send(message)
 
         await self.app(scope, receive, with_headers)

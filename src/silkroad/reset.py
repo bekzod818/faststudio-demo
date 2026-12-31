@@ -18,7 +18,8 @@
    (``silkroad.db.make_engine``), so visitors see the old data or the new
    data, never a mix;
 4. make the live upload directory match the seed copy (extra files deleted,
-   missing ones copied back).
+   missing ones copied back), then drop FastStudio's upload quota count so
+   it recounts the restored files.
 
 Sessions and the audit log live in the database, so the swap also signs
 everyone out and empties the log.
@@ -31,6 +32,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import fcntl
 import filecmp
 import logging
 import os
@@ -295,13 +297,52 @@ async def _swap(conn: AsyncConnection, live: str, nxt: str, old: str) -> None:
     await _drop(conn, old)
 
 
+#: FastStudio's upload quota files at the root of the upload directory
+#: (docs/configuration.md "Upload quota" in FastStudio 1.1): the count, and the
+#: lock every change of the count takes (``flock``).
+QUOTA_COUNT = ".faststudio-usage"
+QUOTA_LOCK = ".faststudio-quota.lock"
+
+
+def _quota_file(relative: Path) -> bool:
+    """FastStudio's quota files (the count, its temporary copies, the lock)."""
+    return len(relative.parts) == 1 and relative.name.startswith(".faststudio-")
+
+
+def _drop_quota_count(target: Path) -> None:
+    """Make FastStudio recount the files: delete the count under its lock.
+
+    FastStudio rebuilds a missing count from the files on disk. Deleting it
+    is the documented way to resync after files changed outside FastStudio;
+    holding the lock means no upload is reading or writing the count meanwhile.
+    Temporary copies of the count (``.faststudio-usage.tmp-*``) exist only
+    while FastStudio holds the lock, so any found here are crash leftovers.
+    """
+    if not (target / QUOTA_LOCK).exists() and not (target / QUOTA_COUNT).exists():
+        return  # the quota has not been used yet: nothing to recount
+    fd = os.open(target / QUOTA_LOCK, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)  # FastStudio holds it for one count update only
+        (target / QUOTA_COUNT).unlink(missing_ok=True)
+        for leftover in target.glob(f"{QUOTA_COUNT}.tmp-*"):
+            leftover.unlink(missing_ok=True)
+    finally:
+        os.close(fd)  # releases the lock
+
+
 def sync_tree(source: Path, target: Path) -> tuple[int, int]:
-    """Make ``target`` hold exactly ``source``'s files; return (copied, deleted)."""
+    """Make ``target`` hold exactly ``source``'s files; return (copied, deleted).
+
+    FastStudio's quota files are left alone while the files change; at the
+    end the count is dropped so the quota counts exactly what is left.
+    """
     target.mkdir(parents=True, exist_ok=True)
     copied = deleted = 0
     wanted = {p.relative_to(source) for p in source.rglob("*") if p.is_file()}
     for path in sorted(target.rglob("*"), reverse=True):
         relative = path.relative_to(target)
+        if _quota_file(relative) and not path.is_symlink():
+            continue
         if path.is_symlink() or (path.is_file() and relative not in wanted):
             path.unlink()
             deleted += 1
@@ -313,6 +354,7 @@ def sync_tree(source: Path, target: Path) -> tuple[int, int]:
             dst.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
             shutil.copy2(src, dst)
             copied += 1
+    _drop_quota_count(target)
     return copied, deleted
 
 

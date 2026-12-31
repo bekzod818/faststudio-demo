@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import asyncpg
 import pytest
+from faststudio.storage import LocalStorage, StorageFull
 from sqlalchemy import text
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import DBAPIError
@@ -92,8 +94,9 @@ async def test_app_role_reads_writes_but_cannot_create_databases(built: ResetSet
         async with engine.connect() as conn:
             await conn.execute(text("CREATE TABLE intruder (id int)"))
     await engine.dispose()
+    server = make_url(TEST_DATABASE_URL)
     conn = await asyncpg.connect(
-        user=APP_ROLE, password=APP_PASSWORD, host="127.0.0.1", port=55432, database=LIVE
+        user=APP_ROLE, password=APP_PASSWORD, host=server.host, port=server.port, database=LIVE
     )
     try:
         with pytest.raises(asyncpg.InsufficientPrivilegeError):
@@ -202,6 +205,46 @@ def test_sync_tree(tmp_path: Path) -> None:
     assert sync_tree(source, target) == (1, 2)
     assert sorted(str(p.relative_to(target)) for p in target.rglob("*")) == ["a", "a/one.png"]
     assert sync_tree(source, target) == (0, 0)
+
+
+def test_sync_tree_keeps_the_quota_lock_and_drops_the_count(tmp_path: Path) -> None:
+    source, target = tmp_path / "seed", tmp_path / "live"
+    (source / "a").mkdir(parents=True)
+    (source / "a" / "one.png").write_bytes(b"1")
+    target.mkdir()
+    (target / ".faststudio-quota.lock").write_bytes(b"")
+    (target / ".faststudio-usage").write_text("999999\n")
+    assert sync_tree(source, target) == (1, 0)
+    names = sorted(str(p.relative_to(target)) for p in target.rglob("*"))
+    assert names == [".faststudio-quota.lock", "a", "a/one.png"]
+
+
+def test_sync_tree_removes_leftover_count_copies(tmp_path: Path) -> None:
+    source, target = tmp_path / "seed", tmp_path / "live"
+    source.mkdir()
+    target.mkdir()
+    (target / ".faststudio-quota.lock").write_bytes(b"")
+    (target / ".faststudio-usage.tmp-0123456789abcdef").write_text("5\n")  # a crash leftover
+    sync_tree(source, target)
+    assert sorted(p.name for p in target.iterdir()) == [".faststudio-quota.lock"]
+
+
+async def _chunks(data: bytes) -> AsyncIterator[bytes]:
+    yield data
+
+
+async def test_quota_counts_exactly_the_files_after_a_sync(tmp_path: Path) -> None:
+    """A deleted upload no longer counts once the reset has restored the tree."""
+    source, target = tmp_path / "seed", tmp_path / "live"
+    (source / "a").mkdir(parents=True)
+    (source / "a" / "seed.png").write_bytes(b"s" * 40)
+    sync_tree(source, target)
+    storage = LocalStorage(target, quota_bytes=100)
+    await storage.save("b" * 32 + "/upload.png", _chunks(b"u" * 60))  # 100 of 100 used
+    with pytest.raises(StorageFull):
+        await storage.save("c" * 32 + "/more.png", _chunks(b"m"))
+    sync_tree(source, target)  # the reset removes the upload behind FastStudio's back
+    await storage.save("d" * 32 + "/again.png", _chunks(b"g" * 60))
 
 
 @pytest.mark.parametrize(
