@@ -7,7 +7,7 @@ web app therefore never holds a password that can create databases or act
 as the superuser. Files are only created, never overwritten. They are
 readable inside their volume (0644) because PostgreSQL's entrypoint reads
 them as its own user; only the demo's containers mount the volumes
-(docs/deploy.md). Nothing secret is ever in the repository.
+(docs/deployment.md). Nothing secret is ever in the repository.
 """
 
 from __future__ import annotations

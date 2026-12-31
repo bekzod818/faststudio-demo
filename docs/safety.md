@@ -4,17 +4,19 @@ The demo is open to anonymous visitors with published credentials. Anyone can
 sign in, and some will try to break things. This page lists what protects the
 demo, where each protection lives, and the test that pins it.
 
-Everything here uses FastStudio 1.0's public API or plain FastAPI and
-PostgreSQL. Nothing in FastStudio is patched. Where FastStudio has no hook for
-something, the gap is listed at the end as a proposed FastStudio issue.
+Everything here uses FastStudio 1.1's public API or plain FastAPI and
+PostgreSQL. Nothing in FastStudio is patched. FastStudio 1.1 added the
+controls for public deployments that the demo used to build itself
+(ADR-0031); the issues the demo filed are listed at the end with their
+state.
 
 ## Accounts
 
 | Protection | How | Test |
 |---|---|---|
 | Three shared accounts, none a superuser | `access.bootstrap_access`; groups Admin, Seller, Viewer (and Operator, unused by a demo account) | `test_access.py` |
-| Demo accounts cannot be changed | No password change, no sign-out-everywhere, no account management: `DemoAuthBackend` turns these capabilities off, so the endpoints answer 404 | `test_accounts_readonly.py` |
-| Users, groups and permissions are view-only for everyone | `_ReadOnly` admins: `can_create`, `can_edit` and `can_delete` are false, and the permission hooks return false as well | `test_accounts_readonly.py` |
+| Demo accounts cannot be changed | FastStudio's protected accounts: `DatabaseAuthBackend(protected_usernames=...)` names all three, so their row, groups, password and sessions cannot be changed (`409 protected_account`); the admin hides "Change password" and "Sign out everywhere" and marks them "Protected account" | `test_accounts_readonly.py` |
+| Users, groups and permissions are view-only for everyone | `_ReadOnly` admins: `can_create`, `can_edit` and `can_delete` are false, and the permission hooks return false as well. This also covers what protected accounts leave open: editing a group's permissions | `test_accounts_readonly.py` |
 | Nobody can see or reassign which account owns a shop | `SellerAdmin.exclude = ("owner_id",)` | `test_scope.py` |
 | Only the marketplace verifies shops | `verified` is read-only; the Verify actions need `sellers.verify`, which the Seller group lacks | `test_actions.py` |
 | The audit log shows no visitor IP addresses or typed usernames | `AuditAdmin` excludes `client` and `submitted_username` (a failed sign-in may hold a real e-mail address) | `test_dashboard_export_audit.py` |
@@ -41,7 +43,8 @@ read-only because of the hooks above. It cannot lock other visitors out.
 | Protection | How | Test |
 |---|---|---|
 | Images only, at most 1 MB each | `Upload(kind="image", max_bytes=1_000_000)`; FastStudio checks file signatures | `test_uploads.py` |
-| Total upload quota (200 MiB by default) | `QuotaStorage` reserves room for each upload under a short lock, streams outside it, and answers 503 once full; a slow upload blocks no one; the reset restores the seed files | `test_uploads.py` |
+| Total upload quota (200 MiB by default) | FastStudio's `LocalStorage(quota_bytes=...)`: each 64 KiB piece is reserved before it is written, so the quota is never passed; a full quota answers `507 storage_full` and keeps nothing; a slow upload blocks no one | `test_uploads.py` |
+| The quota stays exact across resets | The reset restores the seed files, keeps FastStudio's quota lock and deletes its count under that lock, so FastStudio recounts the files on disk ([reset.md](reset.md)) | `test_reset.py` |
 | Request bodies are at most 2 MB, and must arrive within 30 s | Caddy `request_body max_size 2MB`, `timeouts read_body 30s` | manual |
 | Uploaded files are served only through the admin | FastStudio serves them with permissions, row scope and a sandbox CSP | FastStudio's own tests |
 
@@ -50,20 +53,21 @@ read-only because of the hooks above. It cannot lock other visitors out.
 | Protection | How | Test |
 |---|---|---|
 | Sign-in attempts | FastStudio's default: 5 per 15 minutes per client and username, and 30 per 15 minutes per client IP (successful sign-ins count too) | FastStudio's own tests |
-| Writes | `WriteRateLimit` middleware: 60 POST/PUT/PATCH/DELETE requests per 10 minutes per client IP under `/admin/api/`, then 429 with `Retry-After` | `test_ratelimit.py` |
-| Exports | `WriteRateLimit`: 10 exports per 10 minutes per client IP (each builds up to 25,000 rows) | `test_ratelimit.py` |
+| Writes | FastStudio's `write_rate_limiter`: 60 writes (create, update, delete, actions, uploads) per 10 minutes per client, then `429 rate_limited` with `Retry-After`; counted after the session and CSRF checks | `test_ratelimit.py` |
+| Exports | FastStudio's `export_rate_limiter`: 10 exports per 10 minutes per client (each builds up to 25,000 rows) | `test_ratelimit.py` |
 | One upload, one export at a time per account per process | FastStudio's default | FastStudio's own tests |
 
 The client IP comes from Caddy's `X-Forwarded-For`. Caddy sets that header
 itself and ignores one sent by the client. The app is not published to the
 host, and uvicorn trusts the header only from Caddy's fixed address on the
-`edge` network, which holds just Caddy and the app (`FORWARDED_ALLOW_IPS`). The demo's own limits count
-IPv6 clients per /64, because one host usually controls a whole /64;
-FastStudio's sign-in limit counts each address.
+`edge` network, which holds just Caddy and the app (`FORWARDED_ALLOW_IPS`).
+The write and export limits count IPv6 clients per /64, because one host
+usually controls a whole /64; FastStudio's sign-in limit counts each
+address.
 
 Docker can hide real client addresses: with its default userland proxy, IPv6
 clients (and some setups' IPv4 clients) all arrive with the bridge gateway's
-address and would share one budget. [deploy.md](deploy.md#client-addresses)
+address and would share one budget. [deployment.md](deployment.md#4-proxy-and-trusted-client-addresses)
 shows how to check and fix this.
 
 Known effects on shared accounts:
@@ -80,9 +84,12 @@ All limiters are in memory, so the app runs as a single uvicorn worker.
 - Server-side sessions (`contrib.sessions`), signed out after 15 minutes
   without activity. The reset clears all sessions.
 - Secure, HTTP-only, SameSite cookies; CSRF on every write, sign-in included.
-- FastStudio's strict CSP on the admin. The landing page has its own CSP
-  without `script-src` (it has no scripts) and the same `nosniff`, frame and
-  referrer headers (`HostSecurityHeaders`).
+- FastStudio's strict CSP on the admin. The host's own responses (the
+  redirect from `/` to the admin, `/healthz`, its 404s) get
+  `default-src 'none'` and the same `nosniff`, frame and referrer headers
+  (`HostSecurityHeaders`).
+- The sign-in notice is public text by design: it holds only the demo
+  credentials and the reset notice.
 - HTTPS and HSTS from Caddy.
 
 ## Secrets
@@ -101,37 +108,43 @@ All limiters are in memory, so the app runs as a single uvicorn worker.
 - Base images are pinned by digest and GitHub Actions by commit; Dependabot
   proposes updates, and each one runs the full CI.
 
-## Gaps in FastStudio 1.0
+## FastStudio issues filed from the demo
 
-Filed as FastStudio issues while building the demo.
+Filed while building the demo on FastStudio 1.0, with their state on 1.1.1.
 
-Bugs:
+Fixed or added, and used by the demo:
 
-- [#144](https://github.com/bekzod818/faststudio/issues/144): PostgreSQL with
-  asyncpg returns `NUMERIC(p, 0)` values that end in zero groups as
-  `Decimal('1E+4')`, and FastStudio 1.0 sends them as `"1E+4"`. The demo
-  avoids this: the `UZS` adapter formats prices and line amounts, and order
-  totals are `BIGINT`.
-- [#134](https://github.com/bekzod818/faststudio/issues/134): disabled select
-  fields look editable (Products → Status).
+- [#134](https://github.com/bekzod818/faststudio/issues/134) (fixed in 1.1):
+  disabled select fields look editable (Products → Status).
+- [#135](https://github.com/bekzod818/faststudio/issues/135) (1.1,
+  `login_notice`): the demo's own landing page is gone; `/` redirects to the
+  sign-in page, which shows the accounts. The notice is fixed text, so it
+  states the reset period but no longer the time of the next reset.
+- [#136](https://github.com/bekzod818/faststudio/issues/136) (1.1, protected
+  accounts): replaces the `DemoAuthBackend` wrapper.
+- [#137](https://github.com/bekzod818/faststudio/issues/137) (1.1,
+  `write_rate_limiter`, `export_rate_limiter`): replaces the `WriteRateLimit`
+  middleware.
+- [#138](https://github.com/bekzod818/faststudio/issues/138) (1.1,
+  `LocalStorage(quota_bytes=...)`): replaces the `QuotaStorage` wrapper. A
+  full quota now answers `507` instead of `503`.
+- [#141](https://github.com/bekzod818/faststudio/issues/141) (1.1): relation
+  and range filters on products, orders, reviews, sellers, promotions and
+  customers.
+- [#143](https://github.com/bekzod818/faststudio/issues/143) (1.1,
+  `choice_labels`): product and order statuses in three languages.
+- [#144](https://github.com/bekzod818/faststudio/issues/144) (fixed in
+  1.0.1): `NUMERIC(p, 0)` values such as `Decimal('1E+4')` were sent as
+  `"1E+4"`. The demo keeps what it built around it, because each is still
+  the right choice for the domain: the `UZS` adapter (whole som, range
+  checks, and the `FieldAdapter` showcase) and `BIGINT` order totals (going
+  back to `NUMERIC` would need a migration and changes nothing visible).
 
-Proposals:
+Still open (FastStudio v1.2):
 
-- [#135](https://github.com/bekzod818/faststudio/issues/135): a notice on the
-  sign-in page. The demo uses its own landing page for now.
-- [#136](https://github.com/bekzod818/faststudio/issues/136): protect specific
-  accounts from changes.
-- [#137](https://github.com/bekzod818/faststudio/issues/137): a built-in
-  per-client limit for writes and exports. The demo uses `WriteRateLimit`.
-- [#138](https://github.com/bekzod818/faststudio/issues/138): a total upload
-  quota. The demo uses `QuotaStorage`.
 - [#139](https://github.com/bekzod818/faststudio/issues/139): actions with
   parameters. The demo has fixed 10 % and 20 % discounts.
 - [#140](https://github.com/bekzod818/faststudio/issues/140): several files per
   upload field. The demo has a separate `ProductImage` model.
-- [#141](https://github.com/bekzod818/faststudio/issues/141): foreign key,
-  date range and number range filters.
 - [#142](https://github.com/bekzod818/faststudio/issues/142): dashboard widgets
   over adapted fields and related models. The demo keeps a `units_sold` column.
-- [#143](https://github.com/bekzod818/faststudio/issues/143): localized labels
-  for enum values.

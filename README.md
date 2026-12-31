@@ -2,7 +2,7 @@
 
 The live demo of [FastStudio](https://github.com/bekzod818/faststudio), a
 modern admin studio for FastAPI and SQLAlchemy 2.0. It is a fictional
-marketplace for Uzbek handicrafts that uses the FastStudio 1.0 features through
+marketplace for Uzbek handicrafts that uses the FastStudio 1.1 features through
 the public, documented API only. FastStudio is not patched or forked.
 
 ![Dashboard](docs/screenshots/dashboard-light.png)
@@ -17,9 +17,10 @@ the public, documented API only. FastStudio is not patched or forked.
 | `seller` | `silkroad-seller` | Row-level visibility: only its own three shops and their products, orders and reviews |
 | `viewer` | `silkroad-viewer` | View and export only |
 
-All data resets every 30 minutes. The demo accounts cannot be changed. Every
-shop, customer and order is fictional. See [docs/safety.md](docs/safety.md) for
-how the demo stays safe with public credentials.
+The sign-in page lists these accounts. All data resets every 30 minutes. The
+demo accounts cannot be changed. Every shop, customer and order is fictional.
+See [docs/safety.md](docs/safety.md) for how the demo stays safe with public
+credentials.
 
 ## Run it yourself
 
@@ -31,18 +32,18 @@ cd faststudio-demo
 docker compose up --build --wait
 ```
 
-Open https://localhost/. Caddy's local certificate makes the browser warn
-once. If ports 80 and 443 are taken, run
+Open https://localhost/ (it redirects to the sign-in page). Caddy's local
+certificate makes the browser warn once. If ports 80 and 443 are taken, run
 `SILKROAD_HTTP_PORT=8080 SILKROAD_HTTPS_PORT=8443 docker compose up --build --wait`
 and open https://localhost:8443/.
 
 No configuration and no secrets are needed: the stack generates its own random
 keys. To deploy on a server with your own domain, see
-[docs/deploy.md](docs/deploy.md).
+[docs/deployment.md](docs/deployment.md).
 
 ## Feature map
 
-Where each FastStudio 1.0 feature appears in the demo.
+Where each FastStudio 1.1 feature appears in the demo.
 
 ### Models, lists and forms
 
@@ -50,6 +51,8 @@ Where each FastStudio 1.0 feature appears in the demo.
 |---|---|
 | Declarative `ModelAdmin`: `list_display`, `search_fields`, `ordering` | Every model, for example **Products**: search by name or SKU, sort by any column |
 | `list_filter` on enum, boolean and adapter choices | Products → status; Sellers → verified; Promotions → active; Reviews → rating (★ to ★★★★★) |
+| Relation and range filters (1.1) | Products → seller, category, stock, created; Orders → customer, total, created; Reviews → product, created; Sellers → region; Promotions → valid from; Customers → city, created |
+| Enum choice labels (`choice_labels`, 1.1) | Product and order statuses in English, Uzbek and Russian |
 | `readonly_fields` | Products → status (changed only by actions), units sold, published; Sellers → verified; Orders → number, total |
 | `exclude` | Sellers → the owning account; Audit log → visitor IP and typed username |
 | `can_create` / `can_edit` / `can_delete` | Users, Groups and Permissions are view-only |
@@ -71,7 +74,7 @@ Where each FastStudio 1.0 feature appears in the demo.
 | `extra_permissions` | `products.publish`, `products.discount`, `orders.ship`, `sellers.verify`, `sellers.see_all` |
 | Permission hooks (`has_*_permission`) | The account models refuse every write |
 | Row-level visibility (`visible_rows`) | `seller` sees only its own shops in lists, choices, records, dashboard and exports (`scope.py`) |
-| Custom `AuthBackend` | `DemoAuthBackend` turns off password changes and account management |
+| Protected accounts (`protected_usernames`, 1.1) | `admin`, `seller` and `viewer`: nobody can change their row, groups, password or sessions; marked "Protected account" |
 
 ### Actions, dashboard, export, audit
 
@@ -87,12 +90,15 @@ Where each FastStudio 1.0 feature appears in the demo.
 
 | Feature | Where |
 |---|---|
-| Image uploads with a custom `Storage` | Seller logo, product image, product gallery; 1 MB per file and a total quota (`QuotaStorage`) |
+| Image uploads with `LocalStorage` | Seller logo, product image, product gallery; 1 MB per file |
+| Upload quota (`quota_bytes`, 1.1) | 200 MiB for all uploads; a full quota answers `507` |
 | English, Uzbek and Russian, with a switcher; host labels per language | Every page; action messages use `request_locale` |
 | `Theme`: primary colors, light and dark logo, favicon | Teal theme and dome logo (`branding/`) |
 | Light and dark mode | Theme button in the header |
 | Server-side sessions (`contrib.sessions`), idle timeout | Signed out after 15 minutes without activity; the reset ends every session |
 | Security defaults | CSRF, strict CSP, rate-limited sign-in, secure cookies, argon2 |
+| Sign-in notice (`login_notice`, 1.1) | The demo accounts and the reset period above the sign-in form, in three languages |
+| Write and export limits (`write_rate_limiter`, `export_rate_limiter`, 1.1) | 60 writes and 10 exports per visitor address per 10 minutes, then `429` |
 
 ### Not shown, and why
 
@@ -102,14 +108,14 @@ Where each FastStudio 1.0 feature appears in the demo.
   process needs neither.
 - **MySQL, SQLite and the other databases**: the demo runs on PostgreSQL.
 - **Custom fonts** (`Theme(font_files=...)`): the theme uses the system font.
-- **Password change and "sign out everywhere"**: turned off, because the
-  accounts are shared.
+- **Password change and "sign out everywhere"**: refused for the shared
+  accounts (protected accounts), so the admin does not offer them.
 
 ## Screenshots
 
 | | |
 |---|---|
-| ![Landing page](docs/screenshots/landing.png) | ![Dashboard, dark](docs/screenshots/dashboard-dark.png) |
+| ![Sign-in page with the demo accounts](docs/screenshots/sign-in.png) | ![Dashboard, dark](docs/screenshots/dashboard-dark.png) |
 | ![Products](docs/screenshots/products.png) | ![Order with its items](docs/screenshots/order-items.png) |
 | ![Product form](docs/screenshots/product-form.png) | ![Product form in Uzbek](docs/screenshots/product-form-uz.png) |
 
@@ -120,8 +126,9 @@ To refresh them from a running stack, run `uv run python scripts/screenshots.py`
 - [docs/safety.md](docs/safety.md): the safety model, and the FastStudio issues
   found while building the demo
 - [docs/reset.md](docs/reset.md): how the 30-minute reset works
-- [docs/deploy.md](docs/deploy.md): VPS deployment, operations, and an optional
-  SELECT-only instance
+- [docs/deployment.md](docs/deployment.md): deploying on any provider (not
+  deployed yet), operations, monitoring, a pre-launch checklist, and an
+  optional SELECT-only instance
 
 ## Development
 
@@ -144,9 +151,9 @@ Layout:
   - `admin/`: `ModelAdmin` classes
   - `access.py`, `scope.py`: groups and row scope
   - `actions.py`, `dashboard.py`: actions and dashboard widgets
-  - `storage.py`, `ratelimit.py`, `auth.py`: demo safety
+  - `notice.py`, `storage.py`, `headers.py`: sign-in notice, upload rules,
+    host headers
   - `seed/`, `reset.py`: data
-  - `landing/`: landing page
 - `migrations/`: Alembic migrations
 - `docker/`, `compose.yaml`, `Dockerfile`: the stack
 - `tests/`: pytest; `tests/e2e/` holds the Playwright tests
