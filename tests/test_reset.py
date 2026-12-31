@@ -219,6 +219,16 @@ def test_sync_tree_keeps_the_quota_lock_and_drops_the_count(tmp_path: Path) -> N
     assert names == [".faststudio-quota.lock", "a", "a/one.png"]
 
 
+def test_sync_tree_removes_leftover_count_copies(tmp_path: Path) -> None:
+    source, target = tmp_path / "seed", tmp_path / "live"
+    source.mkdir()
+    target.mkdir()
+    (target / ".faststudio-quota.lock").write_bytes(b"")
+    (target / ".faststudio-usage.tmp-0123456789abcdef").write_text("5\n")  # a crash leftover
+    sync_tree(source, target)
+    assert sorted(p.name for p in target.iterdir()) == [".faststudio-quota.lock"]
+
+
 async def _chunks(data: bytes) -> AsyncIterator[bytes]:
     yield data
 

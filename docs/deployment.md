@@ -34,9 +34,10 @@ The stack needs, from any provider:
   or newer and the Compose plugin. 1 vCPU, 1 GB RAM and 10 GB of disk are
   enough: the database is about 25 MB, the images about 10 MB, and the
   upload quota caps visitors' files at 200 MiB.
-- **A public IPv4 address** (and IPv6 if you publish an `AAAA` record),
-  with TCP 80 and 443 and UDP 443 (HTTP/3) reachable. Nothing else needs to
-  be open except your SSH port.
+- **A public IPv4 address**, with TCP 80 and 443 and UDP 443 (HTTP/3)
+  reachable. Nothing else needs to be open except your SSH port. The
+  stack's Docker networks are IPv4 only, so serve the demo over IPv4 only
+  unless you enable IPv6 for it (section 4).
 - **A local disk** for the Docker volumes. The upload quota relies on
   `flock` on one host; FastStudio does not support a network filesystem
   shared by several hosts for it
@@ -51,8 +52,12 @@ name, and who receives monitoring alerts.
 
 ## 3. DNS and TLS
 
-1. Point an `A` record (and `AAAA` for IPv6) for the chosen name at the
-   machine.
+1. Point an `A` record for the chosen name at the machine. **Do not
+   publish an `AAAA` record** unless you have enabled IPv6 on the `edge`
+   network as described in section 4: without it, IPv6 visitors either
+   cannot connect or all reach Caddy from one address and share one
+   sign-in, write and export budget, so one visitor can lock out every
+   IPv6 visitor.
 2. Put the name in `.env` next to `compose.yaml` (it is not a secret):
 
    ```bash
@@ -85,25 +90,43 @@ header, and only from the proxy
 - Change `SILKROAD_EDGE_SUBNET` and `SILKROAD_CADDY_IP` together, and only
   if the subnet collides with one of yours.
 
-**Check it after the first start.** Sign in from your own machine with a
-wrong password, then run:
+**Check it after the first start, from outside the machine.** From a
+network other than the server's (your own connection, or a phone's), sign
+in with a wrong password. Without an `AAAA` record the browser connects
+over IPv4. Then run on the server:
 
 ```bash
 docker compose exec postgres psql -U postgres -d silkroad -Atc \
   "SELECT client FROM faststudio_audit_event ORDER BY id DESC LIMIT 1"
 ```
 
-It must print your public address. If it prints a `172.x` or `fd..`
-address (Docker's bridge gateway), Docker's userland proxy hides the
-clients, usually for IPv6, and every visitor shares one budget. Set this in
+It must print the public address you came from. If it prints an address
+inside a Docker network (for example `172.x.0.1`, the gateway of a bridge
+network), Docker's userland proxy forwarded the connection and hid the
+client, so every visitor shares one budget. Turn it off in
 `/etc/docker/daemon.json`, then restart Docker and the stack:
 
 ```json
-{ "userland-proxy": false, "ip6tables": true }
+{ "userland-proxy": false }
 ```
 
-(Docker 27 and newer have `ip6tables` on already.) The audit log's admin
-page hides addresses on purpose, so use `psql`.
+The audit log's admin page hides addresses on purpose, so use `psql`.
+
+**IPv6 (optional, not tested here).** `compose.yaml` gives its networks no
+IPv6, and its default stays that way. To serve IPv6 visitors with their
+real addresses you would need all of the following, then the same check
+over IPv6 (`curl -6`) from an outside network before publishing an `AAAA`
+record:
+
+- `"userland-proxy": false` and `"ip6tables": true` in
+  `/etc/docker/daemon.json` (Docker 27 and newer have `ip6tables` on
+  already);
+- `enable_ipv6: true` and an IPv6 subnet (a private `fd00::/8` range) on
+  the `edge` network, and a fixed IPv6 address for Caddy on it;
+- Caddy's IPv6 address added to `FORWARDED_ALLOW_IPS` for the `app`
+  service, because Caddy may then reach the app over IPv6.
+
+Until that is done and checked, publish no `AAAA` record.
 
 **Another proxy in front of Caddy** (a provider's load balancer or a CDN)
 makes every visitor look like that proxy. Either keep it at layer 4 (TCP
@@ -166,10 +189,23 @@ audit redaction, idle timeout) is in [safety.md](safety.md).
 - `.env` holds only the non-secret settings below, and Git ignores it.
 - FastStudio refuses to start with a missing or weak secret key
   ([Generating a secret key](https://github.com/bekzod818/faststudio/blob/v1.1.1/docs/configuration.md#generating-a-secret-key)).
-- **To rotate every secret**, run `docker compose down -v` and then
-  `docker compose up -d --wait`. This signs everyone out, which every reset
-  does anyway. Never remove `keys` or `db_keys` alone: the generated
-  passwords would no longer match the roles stored in `pgdata`.
+- **To rotate every secret**, remove the key and database volumes by
+  name, then start again:
+
+  ```bash
+  docker compose down
+  docker volume rm faststudio-demo_keys faststudio-demo_db_keys faststudio-demo_pgdata
+  docker compose up -d --wait
+  ```
+
+  (The prefix is the Compose project name, by default the directory's
+  name; `docker volume ls` shows it.) This signs everyone out, which every
+  reset does anyway. Never remove `keys` or `db_keys` without `pgdata`:
+  the generated passwords would no longer match the roles stored there.
+  **Do not use `docker compose down -v`** for this: it also deletes
+  `caddy_data`, so Caddy requests new certificates, and repeated requests
+  run into the certificate authority's rate limits (Let's Encrypt allows
+  only a few duplicate certificates per week).
 - If you run the app outside Compose, put `FASTSTUDIO_SECRET_KEY` and
   `SILKROAD_DATABASE_URL` in the provider's secret store, never in a file in
   the repository (`.env.example` lists them).
@@ -285,8 +321,8 @@ FastStudio still writes a few rows when someone signs in, so this role needs:
 - `SELECT` on every table;
 - `INSERT`, `UPDATE` and `DELETE` on `faststudio_session` (sign-in and sign-out);
 - `UPDATE (last_login)` on `faststudio_user`;
-- `INSERT` on `faststudio_audit_event` (only written on changes, so it stays
-  empty);
+- `INSERT` on `faststudio_audit_event` (sign-ins, failed sign-ins and
+  sign-outs are recorded, so the table fills even without changes);
 - `USAGE` on the sequences of those tables.
 
 Sketch, run as `silkroad_reset` against the template before locking it (that
@@ -294,7 +330,6 @@ is, as an extra step in `reset.init`), so that every reset copies the grants:
 
 ```sql
 CREATE ROLE silkroad_readonly LOGIN PASSWORD '...';   -- from a generated key file
-GRANT CONNECT ON DATABASE silkroad_template TO silkroad_readonly;
 GRANT USAGE ON SCHEMA public TO silkroad_readonly;
 GRANT SELECT ON ALL TABLES IN SCHEMA public TO silkroad_readonly;
 GRANT INSERT, UPDATE, DELETE ON faststudio_session TO silkroad_readonly;
@@ -302,6 +337,13 @@ GRANT UPDATE (last_login) ON faststudio_user TO silkroad_readonly;
 GRANT INSERT ON faststudio_audit_event TO silkroad_readonly;
 GRANT USAGE ON ALL SEQUENCES IN SCHEMA public TO silkroad_readonly;
 ```
+
+Database-level grants such as `CONNECT` are not copied from a template to
+the databases made from it. The live database therefore relies on
+PostgreSQL's default `CONNECT` for `PUBLIC` (the `silkroad_app` role does
+too); the stack revokes it only on the `postgres` database. If you revoke
+it on the live database as well, grant `CONNECT` on it to each role after
+every swap (an extra step at the end of `reset.reset`).
 
 The instance is a second `app` service with `SILKROAD_DATABASE_URL` pointing at
 this role, behind a second Caddy site. Writes then fail in the database with a
@@ -315,8 +357,9 @@ tests. Check the table names against your FastStudio version
 
 Before the maintainer makes the demo public:
 
-- [ ] Provider, region and domain chosen by the maintainer; DNS `A`/`AAAA`
-      records point at the machine.
+- [ ] Provider, region and domain chosen by the maintainer; the DNS `A`
+      record points at the machine; no `AAAA` record unless the IPv6 steps
+      of section 4 are done and checked.
 - [ ] Firewall: only SSH, TCP 80 and 443, and UDP 443 are open; PostgreSQL
       and the app are not published (`docker compose ps` shows ports only
       on `caddy`).
@@ -331,9 +374,11 @@ Before the maintainer makes the demo public:
 - [ ] Each demo account signs in; "Change password" and "Sign out
       everywhere" are not offered; Users shows three "Protected account"
       badges.
-- [ ] The audit log stores your real public address (section 4), not
-      Docker's gateway.
-- [ ] Limits answer as expected: a wrong password eight times gives `429`;
+- [ ] The audit log stores your real public address (section 4), checked
+      from an outside network over IPv4 and, if an `AAAA` record is
+      published, over IPv6; never an address inside a Docker network.
+- [ ] Limits answer as expected: wrong passwords for one account give
+      `429` within six attempts;
       an upload over 1 MB gives `413`.
 - [ ] A manual reset works and the next scheduled one appears in the
       `reset` log.

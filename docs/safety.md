@@ -65,10 +65,13 @@ The write and export limits count IPv6 clients per /64, because one host
 usually controls a whole /64; FastStudio's sign-in limit counts each
 address.
 
-Docker can hide real client addresses: with its default userland proxy, IPv6
-clients (and some setups' IPv4 clients) all arrive with the bridge gateway's
-address and would share one budget. [deployment.md](deployment.md#4-proxy-and-trusted-client-addresses)
-shows how to check and fix this.
+Docker can hide real client addresses: with its default userland proxy,
+clients can all arrive with a Docker network's gateway address and share one
+budget. The stack's networks are IPv4 only, so IPv6 visitors always would:
+the demo is served over IPv4 only (no `AAAA` record) unless IPv6 is enabled
+on the `edge` network.
+[deployment.md](deployment.md#4-proxy-and-trusted-client-addresses) shows
+how to check and fix this.
 
 Known effects on shared accounts:
 

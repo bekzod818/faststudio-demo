@@ -33,6 +33,13 @@ under a second. Visitors see either the old data or the new data, never a mix.
    missing count from the files on disk on the next upload, so the quota
    counts exactly the restored files
    ([Upload quota](https://github.com/bekzod818/faststudio/blob/v1.1.1/docs/configuration.md#upload-quota)).
+   An upload still running during the reset is not under-counted: the
+   recount runs in the app process, which skips its own unfinished files
+   and adds what it has reserved for them instead (FastStudio 1.1.1,
+   `_Quota._rescan`; the demo runs one app process). If the reset removed
+   such an upload's unfinished file, the upload fails and gives its
+   reservation back. Leftover copies of the count from a crash
+   (`.faststudio-usage.tmp-*`) are deleted under the same lock.
 
 During the swap the app's connection pool may briefly hit a missing database.
 `db.make_engine` retries the three error codes the swap can cause:

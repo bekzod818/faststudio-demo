@@ -315,6 +315,8 @@ def _drop_quota_count(target: Path) -> None:
     FastStudio rebuilds a missing count from the files on disk. Deleting it
     is the documented way to resync after files changed outside FastStudio;
     holding the lock means no upload is reading or writing the count meanwhile.
+    Temporary copies of the count (``.faststudio-usage.tmp-*``) exist only
+    while FastStudio holds the lock, so any found here are crash leftovers.
     """
     if not (target / QUOTA_LOCK).exists() and not (target / QUOTA_COUNT).exists():
         return  # the quota has not been used yet: nothing to recount
@@ -322,6 +324,8 @@ def _drop_quota_count(target: Path) -> None:
     try:
         fcntl.flock(fd, fcntl.LOCK_EX)  # FastStudio holds it for one count update only
         (target / QUOTA_COUNT).unlink(missing_ok=True)
+        for leftover in target.glob(f"{QUOTA_COUNT}.tmp-*"):
+            leftover.unlink(missing_ok=True)
     finally:
         os.close(fd)  # releases the lock
 

@@ -14,9 +14,6 @@ from starlette.requests import Request
 
 from silkroad.db import auth
 
-#: The shared demo accounts. They must never change (docs/safety.md).
-DEMO_USERNAMES = frozenset({"admin", "seller", "viewer"})
-
 
 class _ReadOnly(ModelAdmin):
     can_create = False
