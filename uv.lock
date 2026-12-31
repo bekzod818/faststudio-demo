@@ -230,7 +230,7 @@ wheels = [
 
 [[package]]
 name = "faststudio"
-version = "1.0.0"
+version = "1.1.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "anyio" },
@@ -241,9 +241,9 @@ dependencies = [
     { name = "sqlalchemy", extra = ["asyncio"] },
     { name = "starlette" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/72/f8/51ea61ad067c03a6de43f1b31aac694aff5cdde5b5db536b07eb0f9385c6/faststudio-1.0.0.tar.gz", hash = "sha256:5bd4a8e376ccc91fce47107ae0a08084f4b2d21b883ba9774e72535261adb8b8", size = 1180082, upload-time = "2026-12-24T21:54:00.233Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/4d/c0/c9e549bad3cc942ea15e75b1c92e7ff694c5364ebe9ab0067c4c019d4004/faststudio-1.1.1.tar.gz", hash = "sha256:2e8156bac52044626e59e7230230e0c8d5a0818873780dbcf4a2b9819e1c0ba1", size = 1332939, upload-time = "2026-12-31T03:06:25.62Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/aa/b0/77c18ef89dcdd75986116cace0067109b94fee6b7eb3ae6889c577eaa157/faststudio-1.0.0-py3-none-any.whl", hash = "sha256:57c2936bc434ec6325968b67f2be38d07ae5a369b76566c44e6d1782bb751ec0", size = 635779, upload-time = "2026-12-24T21:53:58.919Z" },
+    { url = "https://files.pythonhosted.org/packages/a9/37/f6f400b9d37fd4567c4a1adf3e385ec94278c1e0252f5a14c6480cb97be5/faststudio-1.1.1-py3-none-any.whl", hash = "sha256:3a0185a39c05f68fc22d68151585b00ce8696b572bd6503ca37e824d5775c466", size = 679192, upload-time = "2026-12-31T03:06:23.912Z" },
 ]
 
 [package.optional-dependencies]
@@ -738,7 +738,7 @@ requires-dist = [
     { name = "alembic", specifier = ">=1.14" },
     { name = "asyncpg", specifier = ">=0.30" },
     { name = "fastapi", specifier = ">=0.120.1" },
-    { name = "faststudio", extras = ["excel"], specifier = "==1.0.0" },
+    { name = "faststudio", extras = ["excel"], specifier = "==1.1.1" },
     { name = "httpx", specifier = ">=0.28" },
     { name = "pillow", specifier = ">=11" },
     { name = "sqlalchemy", extras = ["asyncio"], specifier = ">=2.0.30,<3" },
